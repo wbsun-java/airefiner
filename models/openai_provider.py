@@ -12,12 +12,13 @@ from utils.logger import info
 
 
 class OpenAIModelProvider(BaseModelProvider):
+    provider_name = "openai"
 
-    def __init__(self, api_key: str, provider_name: str = "openai"):
-        super().__init__(api_key, provider_name)
+    def _build_client(self):
+        return OpenAI(api_key=self.api_key)
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = OpenAI(api_key=api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         temperature = self.default_temperature
 
         def call(prompt: str) -> str:
@@ -31,7 +32,7 @@ class OpenAIModelProvider(BaseModelProvider):
         return call
 
     def _do_fetch_models(self) -> List[Dict[str, Any]]:
-        client = OpenAI(api_key=self.api_key)
+        client = self._get_client()
         models = client.models.list()
         model_ids = [m.id for m in models.data if is_text_model(m.id, 'openai')]
         chat_models = [self.create_model_definition(m) for m in deduplicate_models(model_ids)]

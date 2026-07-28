@@ -13,15 +13,17 @@ from utils.logger import info
 
 
 class XAIModelProvider(BaseModelProvider):
+    provider_name = "xai"
 
-    def __init__(self, api_key: str, provider_name: str = "xai"):
-        super().__init__(api_key, provider_name)
+    def _build_client(self):
+        return Client(api_key=self.api_key)
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = Client(api_key=api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
+        temperature = self.default_temperature
 
         def call(prompt: str) -> str:
-            chat = client.chat.create(model=model_id)
+            chat = client.chat.create(model=model_id, temperature=temperature)
             chat.append(xai_user(prompt))
             response = chat.sample()
             return response.content
@@ -29,7 +31,7 @@ class XAIModelProvider(BaseModelProvider):
         return call
 
     def _do_fetch_models(self) -> List[Dict[str, Any]]:
-        client = Client(api_key=self.api_key)
+        client = self._get_client()
         language_models = client.models.list_language_models()
         model_ids = [
             m.name for m in language_models

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from core.app_manager import TaskProcessor, ApplicationManager
-from utils.error_handler import ModelInitializationError, ProcessingError
+from utils.error_handler import AIRefinerError
 
 
 class TestTaskProcessor:
@@ -24,20 +24,20 @@ class TestTaskProcessor:
     def test_execute_task_model_not_found(self, task_processor, mock_get_model):
         mock_get_model.return_value = None
 
-        with pytest.raises(ProcessingError) as exc_info:
+        with pytest.raises(AIRefinerError) as exc_info:
             task_processor.execute_task('nonexistent_model', 'test input', 'refine')
 
         assert "Model 'nonexistent_model' not found" in str(exc_info.value)
-        assert exc_info.value.task_id == 'refine'
+        assert "Processing error in task 'refine'" in exc_info.value.message
 
     def test_execute_task_unknown_task_id(self, task_processor, mock_get_model):
         mock_get_model.return_value = Mock()
 
-        with pytest.raises(ProcessingError) as exc_info:
+        with pytest.raises(AIRefinerError) as exc_info:
             task_processor.execute_task('test_model', 'input text', 'unknown_task')
 
         assert "Prompt for task 'unknown_task' not found" in str(exc_info.value)
-        assert exc_info.value.task_id == 'unknown_task'
+        assert "Processing error in task 'unknown_task'" in exc_info.value.message
 
     def test_execute_task_success(self, task_processor, mock_get_model):
         mock_model = Mock(return_value="Processed text")
@@ -56,53 +56,13 @@ class TestTaskProcessor:
 
         with patch('prompts.refine_prompts') as mock_prompts:
             mock_prompts.REFINE_TEXT_PROMPT = "Test prompt: {user_text}"
-            with pytest.raises(ProcessingError) as exc_info:
+            with pytest.raises(AIRefinerError) as exc_info:
                 task_processor.execute_task('test_model', 'input text', 'refine')
 
-        assert exc_info.value.task_id == 'refine'
+        assert "Processing error in task 'refine'" in exc_info.value.message
         assert isinstance(exc_info.value.original_error, RuntimeError)
 
-    def test_circuit_breaker_opens_after_threshold_failures(
-        self, task_processor, mock_get_model
-    ):
-        # Default threshold is 3 failures
-        mock_model = Mock(side_effect=RuntimeError("API down"))
-        mock_get_model.return_value = mock_model
-
-        with patch('prompts.refine_prompts') as mock_prompts:
-            mock_prompts.REFINE_TEXT_PROMPT = "Prompt: {user_text}"
-            for _ in range(3):
-                with pytest.raises(ProcessingError):
-                    task_processor.execute_task('test_model', 'input', 'refine')
-
-        cb = task_processor.circuit_breakers['test_model']
-        from utils.error_handler import CircuitBreaker
-        assert cb.state == CircuitBreaker.STATE_OPEN
-
-    def test_open_circuit_raises_without_calling_model(
-        self, task_processor, mock_get_model
-    ):
-        from utils.error_handler import CircuitBreaker, APIError
-        mock_model = Mock(side_effect=RuntimeError("API down"))
-        mock_get_model.return_value = mock_model
-
-        with patch('prompts.refine_prompts') as mock_prompts:
-            mock_prompts.REFINE_TEXT_PROMPT = "Prompt: {user_text}"
-            for _ in range(3):
-                with pytest.raises(ProcessingError):
-                    task_processor.execute_task('test_model', 'input', 'refine')
-
-        # 4th call — circuit is open, model should NOT be called
-        mock_model.reset_mock()
-        with patch('prompts.refine_prompts') as mock_prompts:
-            mock_prompts.REFINE_TEXT_PROMPT = "Prompt: {user_text}"
-            with pytest.raises(ProcessingError) as exc_info:
-                task_processor.execute_task('test_model', 'input', 'refine')
-
-        mock_model.assert_not_called()
-        assert isinstance(exc_info.value.original_error, APIError)
-
-    def test_each_model_key_has_independent_circuit_breaker(
+    def test_failing_model_does_not_affect_another_model(
         self, task_processor, mock_get_model
     ):
         failing_model = Mock(side_effect=RuntimeError("down"))
@@ -115,16 +75,11 @@ class TestTaskProcessor:
 
         with patch('prompts.refine_prompts') as mock_prompts:
             mock_prompts.REFINE_TEXT_PROMPT = "Prompt: {user_text}"
-            for _ in range(3):
-                with pytest.raises(ProcessingError):
-                    task_processor.execute_task('bad_model', 'input', 'refine')
-
-            # good_model has its own circuit breaker — should still work
+            with pytest.raises(AIRefinerError):
+                task_processor.execute_task('bad_model', 'input', 'refine')
             result = task_processor.execute_task('good_model', 'input', 'refine')
 
         assert result == "ok"
-        assert 'bad_model' in task_processor.circuit_breakers
-        assert 'good_model' in task_processor.circuit_breakers
 
     def test_prompt_format_passes_through_curly_braces_in_input(
         self, task_processor, mock_get_model
@@ -144,19 +99,16 @@ class TestTaskProcessor:
         assert result == "done"
         mock_model.assert_called_once_with('Refine: {"key": "value"}')
 
-    @patch('utils.translation_handler.TranslationHandler')
-    def test_execute_task_auto_translate(self, mock_handler_cls, task_processor, mock_get_model):
+    @patch('utils.translation_handler.get_translation_prompt')
+    def test_execute_task_auto_translate(self, mock_get_prompt, task_processor, mock_get_model):
         mock_model = Mock(return_value="Translated text")
         mock_get_model.return_value = mock_model
-
-        mock_handler = Mock()
-        mock_handler_cls.return_value = mock_handler
-        mock_handler.get_translation_prompt.return_value = "Translation prompt: {user_text}"
+        mock_get_prompt.return_value = "Translation prompt: {user_text}"
 
         result = task_processor.execute_task('test_model', 'input text', 'auto_translate')
 
         assert result == "Translated text"
-        mock_handler.get_translation_prompt.assert_called_once_with('input text')
+        mock_get_prompt.assert_called_once_with('input text')
         mock_model.assert_called_once_with("Translation prompt: input text")
 
 
@@ -183,7 +135,7 @@ class TestApplicationManager:
     def test_initialize_no_models(self, mock_initialize, app_manager):
         mock_initialize.return_value = ({}, {'error': 'No API keys'})
 
-        with pytest.raises(ModelInitializationError) as exc_info:
+        with pytest.raises(AIRefinerError) as exc_info:
             app_manager.initialize()
 
         assert "No AI models were successfully initialized" in str(exc_info.value)
@@ -192,7 +144,7 @@ class TestApplicationManager:
     def test_initialize_exception(self, mock_initialize, app_manager):
         mock_initialize.side_effect = RuntimeError("Loader failed")
 
-        with pytest.raises(ModelInitializationError) as exc_info:
+        with pytest.raises(AIRefinerError) as exc_info:
             app_manager.initialize()
 
         assert "Unexpected error during model initialization" in str(exc_info.value)
@@ -229,7 +181,9 @@ class TestApplicationManager:
         app_manager.selected_task = {'id': 'refine', 'name': 'Refine'}
 
         with patch.object(app_manager.task_processor, 'execute_task',
-                          side_effect=ProcessingError("Processing failed", "refine")):
+                          side_effect=AIRefinerError(
+                              "Processing error in task 'refine': Processing failed"
+                          )):
             result = app_manager.process_text("test input")
 
         assert "Error:" in result

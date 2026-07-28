@@ -6,7 +6,7 @@ from typing import List, Dict, Any, Callable
 
 from models.base_model_provider import BaseModelProvider
 from models.model_filter import is_text_model, deduplicate_models
-from utils.logger import info
+from utils.logger import info, warning
 
 try:
     import anthropic as anthropic_sdk
@@ -15,22 +15,27 @@ except ImportError:
 
 
 class AnthropicModelProvider(BaseModelProvider):
+    provider_name = "anthropic"
 
-    def __init__(self, api_key: str, provider_name: str = "anthropic"):
-        super().__init__(api_key, provider_name)
+    def _build_client(self):
+        return anthropic_sdk.Anthropic(api_key=self.api_key)
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = anthropic_sdk.Anthropic(api_key=api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         temperature = self.default_temperature
 
         def call(prompt: str) -> str:
             message = client.messages.create(
                 model=model_id,
-                max_tokens=1024,
+                max_tokens=4096,
                 temperature=temperature,
                 messages=[{"role": "user", "content": prompt}],
             )
-            return message.content[0].text
+            result = message.content[0].text
+            if message.stop_reason == "max_tokens":
+                warning("Anthropic response was truncated at the token limit")
+                result += "\n\n[Note: response was truncated at the token limit]"
+            return result
 
         return call
 
@@ -38,7 +43,7 @@ class AnthropicModelProvider(BaseModelProvider):
         if anthropic_sdk is None:
             raise ImportError("anthropic package not available")
 
-        client = anthropic_sdk.Anthropic(api_key=self.api_key)
+        client = self._get_client()
         models_page = client.models.list()
 
         model_names = {}

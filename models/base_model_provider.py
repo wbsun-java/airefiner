@@ -15,10 +15,23 @@ class BaseModelProvider(ABC, LoggerMixin):
     Base class for all model providers.
     """
 
-    def __init__(self, api_key: str, provider_name: str):
+    provider_name: str = ""
+
+    def __init__(self, api_key: str):
         self.api_key = api_key
-        self.provider_name = provider_name
         self.default_temperature = DEFAULT_TEMPERATURE
+        self._client = None
+
+    def _get_client(self):
+        """Lazily build and cache this provider's SDK client, shared across all its models."""
+        if self._client is None:
+            self._client = self._build_client()
+        return self._client
+
+    @abstractmethod
+    def _build_client(self):
+        """Construct this provider's SDK client using self.api_key."""
+        pass
 
     def fetch_models(self) -> List[Dict[str, Any]]:
         """Fetch models, falling back to get_fallback_models() on any error."""
@@ -38,7 +51,7 @@ class BaseModelProvider(ABC, LoggerMixin):
         pass
 
     @abstractmethod
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
         pass
 
     def _build_fallback_list(self, model_ids: List[str]) -> List[Dict[str, Any]]:

@@ -32,6 +32,8 @@ class AIRefinerApp(LoggerMixin):
         except KeyboardInterrupt:
             self.logger.info("Application interrupted by user")
             self.ui.display_warning("Application interrupted by user")
+        except ValueError as e:
+            self.ui.display_error(f"Configuration error: {e}")
         except Exception as e:
             self.logger.exception(f"Unexpected error in main application: {e}")
             self.ui.display_error(f"Unexpected error: {e}")
@@ -93,6 +95,7 @@ class AIRefinerApp(LoggerMixin):
             task_name, can_use_previous, previous_result
         )
         if not text_input:
+            self.ui.display_warning("No text entered.")
             return
 
         self.ui.display_status("Processing text...", "loading")

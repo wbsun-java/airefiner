@@ -5,7 +5,7 @@ Application manager for AIRefiner - separates business logic from UI logic.
 from typing import Dict, Any, Optional, Tuple
 from config.constants import TaskConfiguration
 from models import model_loader
-from utils.error_handler import handle_error, ModelInitializationError, ProcessingError, CircuitBreaker
+from utils.error_handler import handle_error, AIRefinerError
 from utils.logger import LoggerMixin
 
 
@@ -15,27 +15,20 @@ class TaskProcessor(LoggerMixin):
     def __init__(self, get_model):
         super().__init__()
         self.get_model = get_model
-        self.circuit_breakers: Dict[str, CircuitBreaker] = {}
-        self._translation_handler = None
 
     def execute_task(self, model_key: str, text_input: str, task_id: str) -> str:
         try:
-            if model_key not in self.circuit_breakers:
-                self.logger.info(f"Creating new circuit breaker for model '{model_key}'")
-                self.circuit_breakers[model_key] = CircuitBreaker(name=model_key)
-            circuit_breaker = self.circuit_breakers[model_key]
-
             from prompts import refine_prompts
 
             model_callable = self.get_model(model_key)
             if not model_callable:
-                raise ProcessingError(f"Model '{model_key}' not found", task_id)
+                raise AIRefinerError(
+                    f"Processing error in task '{task_id}': Model '{model_key}' not found"
+                )
 
             if task_id == TaskConfiguration.AUTO_TRANSLATE:
-                if self._translation_handler is None:
-                    from utils.translation_handler import TranslationHandler
-                    self._translation_handler = TranslationHandler()
-                prompt_template_str = self._translation_handler.get_translation_prompt(text_input)
+                from utils.translation_handler import get_translation_prompt
+                prompt_template_str = get_translation_prompt(text_input)
             else:
                 prompt_map = {
                     TaskConfiguration.REFINE: refine_prompts.REFINE_TEXT_PROMPT,
@@ -44,20 +37,25 @@ class TaskProcessor(LoggerMixin):
                 prompt_template_str = prompt_map.get(task_id)
 
             if not prompt_template_str:
-                raise ProcessingError(f"Prompt for task '{task_id}' not found", task_id)
+                raise AIRefinerError(
+                    f"Processing error in task '{task_id}': "
+                    f"Prompt for task '{task_id}' not found"
+                )
 
             formatted_prompt = prompt_template_str.format(user_text=text_input)
 
             self.logger.info(f"Executing task '{task_id}' with model '{model_key}'")
-            result = circuit_breaker.call(model_callable, formatted_prompt)
+            result = model_callable(formatted_prompt)
             self.logger.info("Task execution completed successfully")
             return result
 
-        except ProcessingError:
+        except AIRefinerError:
             raise
         except Exception as e:
             error_msg = handle_error(e, f"Task execution ({task_id})")
-            raise ProcessingError(error_msg, task_id, e)
+            raise AIRefinerError(
+                f"Processing error in task '{task_id}': {error_msg}", e
+            )
 
 
 class ApplicationManager(LoggerMixin):
@@ -91,17 +89,16 @@ class ApplicationManager(LoggerMixin):
                     msg += f"\nErrors:\n{details}"
                 else:
                     msg += "\nPlease check your .env file for correct API keys and network connection."
-                raise ModelInitializationError(msg, "all_models")
+                raise AIRefinerError(msg)
 
             self.logger.info(f"Successfully initialized {len(self._models)} models")
             return self._models, self._errors
 
-        except ModelInitializationError:
+        except AIRefinerError:
             raise
         except Exception as e:
-            raise ModelInitializationError(
-                f"Unexpected error during model initialization: {e}",
-                "model_loader", e
+            raise AIRefinerError(
+                f"Unexpected error during model initialization: {e}", e
             )
 
     def get_available_models(self) -> list[str]:
@@ -110,9 +107,13 @@ class ApplicationManager(LoggerMixin):
     def process_text(self, text_input: str) -> str:
         try:
             if not self.selected_model:
-                raise ProcessingError("No model selected", "unknown")
+                raise AIRefinerError(
+                    "Processing error in task 'unknown': No model selected"
+                )
             if not self.selected_task:
-                raise ProcessingError("No task selected", "unknown")
+                raise AIRefinerError(
+                    "Processing error in task 'unknown': No task selected"
+                )
 
             result = self.task_processor.execute_task(
                 self.selected_model, text_input, self.selected_task['id']
@@ -122,7 +123,7 @@ class ApplicationManager(LoggerMixin):
             self.last_result_is_error = False
             return result
 
-        except ProcessingError as e:
+        except AIRefinerError as e:
             error_msg = handle_error(e, "Text processing")
             self.last_result = None
             self.last_result_task_id = None

@@ -151,4 +151,9 @@ class ConsoleInterface(LoggerMixin):
         print("\n--- Options ---")
         print("1. Improve this result further")
         print("2. Back to main menu")
-        return input("Enter choice [2]: ").strip() == "1"
+        choice = input("Enter choice [2]: ").strip()
+        if choice not in ("", "1", "2"):
+            self.display_status(
+                "Invalid choice, returning to main menu.", "warning"
+            )
+        return choice == "1"

@@ -29,7 +29,6 @@ You are a focused research agent. Your only job is to retrieve accurate, up-to-d
 | Anthropic | https://docs.anthropic.com | https://github.com/anthropics/anthropic-sdk-python |
 | OpenAI | https://platform.openai.com/docs | https://github.com/openai/openai-python |
 | Google Gemini | https://ai.google.dev/gemini-api/docs | https://github.com/googleapis/python-genai |
-| Groq | https://console.groq.com/docs | https://github.com/groq/groq-python |
 | xAI | https://docs.x.ai | https://github.com/xai-org/xai-sdk-python |
 
 For each provider report: 

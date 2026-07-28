@@ -14,9 +14,6 @@ class ModelProvider(Enum):
     XAI = "xai"
 
 
-# Cache configuration
-CACHE_DURATION_SECONDS = 3600  # 1 hour
-
 # Input configuration
 MULTILINE_TERMINATOR = "done!!!"
 DEFAULT_TEMPERATURE = 0.7
@@ -70,6 +67,7 @@ class LanguageSupport:
 
     # Language detection tuning
     BASE_CONFIDENCE = 0.7
+    MIN_CONFIDENCE_THRESHOLD = 0.75
     MAX_LENGTH_BONUS = 0.2
     MAX_PATTERN_BONUS = 0.1
     LENGTH_DIVISOR = 100

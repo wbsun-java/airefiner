@@ -2,56 +2,36 @@
 Model loader - orchestrates dynamic fetching and initialization of AI models from multiple providers.
 """
 
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, Any, Tuple
 
 from config.config_manager import get_config
-from config.constants import CACHE_DURATION_SECONDS
+from models.anthropic_provider import AnthropicModelProvider
+from models.google_provider import GoogleModelProvider
+from models.openai_provider import OpenAIModelProvider
+from models.xai_provider import XAIModelProvider
 from utils.logger import info, warning, error
 
-_model_cache = {}
-_cache_timestamp = 0
-
 _PROVIDER_REGISTRY = {
-    "openai": ("models.openai_provider", "OpenAIModelProvider"),
-    "google": ("models.google_provider", "GoogleModelProvider"),
-    "anthropic": ("models.anthropic_provider", "AnthropicModelProvider"),
-    "xai": ("models.xai_provider", "XAIModelProvider"),
+    "openai": OpenAIModelProvider,
+    "google": GoogleModelProvider,
+    "anthropic": AnthropicModelProvider,
+    "xai": XAIModelProvider,
 }
-
-
-def _get_provider_class(provider_name: str):
-    """Lazily import and return a provider class by name."""
-    import importlib
-    module_path, class_name = _PROVIDER_REGISTRY[provider_name]
-    module = importlib.import_module(module_path)
-    return getattr(module, class_name)
 
 
 def get_model_definitions() -> Dict[str, list]:
     """
-    Fetch model definitions from all providers with 1-hour caching.
+    Fetch model definitions from all providers.
     Falls back to predefined models when API calls fail.
-
-    The cache is unused during normal app startup (initialize_models calls
-    this once). It benefits scripts/tools that call this function repeatedly
-    in a single process (e.g. scripts/test_providers.py).
     """
-    global _model_cache, _cache_timestamp
-
-    current_time = time.time()
-    if _model_cache and (current_time - _cache_timestamp) < CACHE_DURATION_SECONDS:
-        info("📋 Using cached model definitions")
-        return _model_cache
-
     config = get_config()
     api_keys = config.api_config.get_api_keys()
 
     def _load_provider(provider_name: str) -> tuple[str, list]:
         api_key = api_keys.get(provider_name)
         try:
-            provider_cls = _get_provider_class(provider_name)
+            provider_cls = _PROVIDER_REGISTRY[provider_name]
             provider = provider_cls(api_key=api_key or "")
             if api_key:
                 return provider_name, provider.fetch_models()
@@ -69,9 +49,6 @@ def get_model_definitions() -> Dict[str, list]:
             provider_name, models = future.result()
             model_definitions[provider_name] = models
 
-    _model_cache = model_definitions
-    _cache_timestamp = current_time
-    info(f"💾 Model definitions cached for {CACHE_DURATION_SECONDS // 60} minutes")
     info(f"📊 Total models after filtering: {sum(len(m) for m in model_definitions.values())}")
 
     return model_definitions
@@ -92,9 +69,7 @@ def initialize_models() -> Tuple[Dict[str, Any], Dict[str, str]]:
             continue
 
         # api_key was already stored on the provider during get_model_definitions()
-        api_key = model_list[0]["provider"].api_key
-
-        if not api_key:
+        if not model_list[0]["provider"].api_key:
             warning(
                 f"\n⚪ {provider_name.capitalize()} API Key not found, "
                 f"skipping {provider_name} models."
@@ -110,9 +85,7 @@ def initialize_models() -> Tuple[Dict[str, Any], Dict[str, str]]:
             model_key = md["key"]
             provider = md["provider"]
             try:
-                initialized_models[model_key] = provider.build_callable(
-                    md["model_name"], api_key
-                )
+                initialized_models[model_key] = provider.build_callable(md["model_name"])
                 info(f"✅ Initialized {model_key}")
             except Exception as e:
                 err = f"Failed to initialize {model_key}: {e}"

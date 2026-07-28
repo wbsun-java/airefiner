@@ -16,12 +16,13 @@ except ImportError:
 
 
 class GoogleModelProvider(BaseModelProvider):
+    provider_name = "google"
 
-    def __init__(self, api_key: str, provider_name: str = "google"):
-        super().__init__(api_key, provider_name)
+    def _build_client(self):
+        return genai.Client(api_key=self.api_key)
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = genai.Client(api_key=api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         temperature = self.default_temperature
 
         def call(prompt: str) -> str:
@@ -38,7 +39,7 @@ class GoogleModelProvider(BaseModelProvider):
         if genai is None:
             raise ImportError("google-genai package not available")
 
-        client = genai.Client(api_key=self.api_key)
+        client = self._get_client()
 
         max_retries = 3
         models = []

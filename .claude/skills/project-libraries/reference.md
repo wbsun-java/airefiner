@@ -1,6 +1,6 @@
 # Project Library Reference
 
-Pinned version floors (from requirements.txt): anthropic>=0.86, openai>=2.30, google-genai>=1.69, groq>=1.1, xai-sdk>=1.11
+Pinned version floors (from requirements.txt): anthropic>=0.86, openai>=2.30, google-genai>=1.69, xai-sdk>=1.11
 
 ---
 
@@ -42,30 +42,6 @@ for m in models.data:
 # Inference
 completion = client.chat.completions.create(
     model="gpt-4o",
-    temperature=0.7,
-    messages=[{"role": "user", "content": "..."}],
-)
-text = completion.choices[0].message.content
-```
-
----
-
-## groq
-
-Identical interface to openai above. Swap client:
-
-```python
-from groq import Groq
-client = Groq(api_key="...")
-
-# Model listing
-models = client.models.list()
-for m in models.data:
-    m.id  # e.g. "llama-3.1-70b-versatile"
-
-# Inference — same as openai chat completions
-completion = client.chat.completions.create(
-    model="llama-3.1-70b-versatile",
     temperature=0.7,
     messages=[{"role": "user", "content": "..."}],
 )
