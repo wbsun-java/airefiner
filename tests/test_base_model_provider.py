@@ -1,7 +1,7 @@
 """
 Unit tests for BaseModelProvider shared helpers.
 """
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 import pytest
 from models.base_model_provider import BaseModelProvider
 
@@ -69,3 +69,27 @@ class TestBuildFallbackList:
         with patch('models.base_model_provider.is_text_model', side_effect=capture_call):
             provider._build_fallback_list(["m"])
         assert captured == ["testprovider"]
+
+
+class TestClientCaching:
+    def test_reuses_client_for_same_api_key(self, provider):
+        created = []
+
+        def factory(key):
+            obj = object()
+            created.append((key, obj))
+            return obj
+
+        first = provider._get_or_create_client(factory)
+        second = provider._get_or_create_client(factory)
+
+        assert first is second
+        assert len(created) == 1
+        assert created[0][0] == "test-key"
+
+    def test_recreates_client_when_api_key_changes(self, provider):
+        first = provider._get_or_create_client(lambda k: ("client", k), "key-1")
+        second = provider._get_or_create_client(lambda k: ("client", k), "key-2")
+
+        assert first == ("client", "key-1")
+        assert second == ("client", "key-2")

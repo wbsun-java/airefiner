@@ -2,9 +2,12 @@
 Application manager for AIRefiner - separates business logic from UI logic.
 """
 
-from typing import Dict, Any, Optional, Tuple
+import threading
+from typing import Dict, Any, List, Optional, Tuple
+
 from config.constants import TaskConfiguration
 from models import model_loader
+from models.model_filter import natural_sort_key
 from utils.error_handler import handle_error, ModelInitializationError, ProcessingError, CircuitBreaker
 from utils.logger import LoggerMixin
 
@@ -16,15 +19,23 @@ class TaskProcessor(LoggerMixin):
         super().__init__()
         self.get_model = get_model
         self.circuit_breakers: Dict[str, CircuitBreaker] = {}
+        self._cb_lock = threading.Lock()
         self._translation_handler = None
+
+    def reset_circuit_breakers(self) -> None:
+        """Clear all per-model circuit breakers (e.g. after refreshing models)."""
+        with self._cb_lock:
+            self.circuit_breakers.clear()
 
     def execute_task(self, model_key: str, text_input: str, task_id: str) -> str:
         try:
-            if model_key not in self.circuit_breakers:
-                self.logger.info(f"Creating new circuit breaker for model '{model_key}'")
-                self.circuit_breakers[model_key] = CircuitBreaker(name=model_key)
-            circuit_breaker = self.circuit_breakers[model_key]
+            with self._cb_lock:
+                if model_key not in self.circuit_breakers:
+                    self.logger.info(f"Creating new circuit breaker for model '{model_key}'")
+                    self.circuit_breakers[model_key] = CircuitBreaker(name=model_key)
+                circuit_breaker = self.circuit_breakers[model_key]
 
+            # Keep deferred import so unit tests can patch prompts.refine_prompts directly.
             from prompts import refine_prompts
 
             model_callable = self.get_model(model_key)
@@ -73,28 +84,34 @@ class ApplicationManager(LoggerMixin):
         self._exit_requested: bool = False
         self._models: Dict[str, Any] = {}
         self._errors: Dict[str, str] = {}
+        self._models_lock = threading.Lock()
 
         self.task_processor = TaskProcessor(self._get_model)
 
     def _get_model(self, model_key: str) -> Optional[Any]:
-        return self._models.get(model_key)
+        with self._models_lock:
+            return self._models.get(model_key)
 
     def initialize(self) -> Tuple[Dict[str, Any], Dict[str, str]]:
         self.logger.info("Attempting to initialize AI models...")
         try:
-            self._models, self._errors = model_loader.initialize_models()
+            models, errors = model_loader.initialize_models()
 
-            if not self._models:
+            if not models:
                 msg = "No AI models were successfully initialized."
-                if self._errors:
-                    details = "\n".join(f"- {key}: {err}" for key, err in self._errors.items())
+                if errors:
+                    details = "\n".join(f"- {key}: {err}" for key, err in errors.items())
                     msg += f"\nErrors:\n{details}"
                 else:
                     msg += "\nPlease check your .env file for correct API keys and network connection."
                 raise ModelInitializationError(msg, "all_models")
 
-            self.logger.info(f"Successfully initialized {len(self._models)} models")
-            return self._models, self._errors
+            with self._models_lock:
+                self._models = models
+                self._errors = errors
+
+            self.logger.info(f"Successfully initialized {len(models)} models")
+            return models, errors
 
         except ModelInitializationError:
             raise
@@ -104,8 +121,19 @@ class ApplicationManager(LoggerMixin):
                 "model_loader", e
             )
 
-    def get_available_models(self) -> list[str]:
-        return sorted(self._models.keys())
+    def refresh_models(self) -> List[str]:
+        """Clear the model definition cache, re-fetch models, and reset circuit breakers."""
+        model_loader.clear_cache()
+        new_models, new_errors = model_loader.initialize_models()
+        with self._models_lock:
+            self._models = new_models
+            self._errors = new_errors
+        self.task_processor.reset_circuit_breakers()
+        return self.get_available_models()
+
+    def get_available_models(self) -> List[str]:
+        with self._models_lock:
+            return sorted(self._models.keys(), key=natural_sort_key)
 
     def process_text(self, text_input: str) -> str:
         try:

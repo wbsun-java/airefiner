@@ -8,9 +8,9 @@ from typing import List, Dict
 from config.constants import ModelFiltering
 from utils.logger import debug
 
-# Matches YYYY-MM-DD or 4-digit MMDD date suffixes, optionally followed by a word like -preview
-# e.g. gpt-4o-2024-11-20, gpt-3.5-turbo-1106, gpt-4-0125-preview, kimi-k2-instruct-0905
-_DATE_SUFFIX = re.compile(r'-(\d{4}-\d{2}-\d{2}|\d{4})(?:-[a-z]+)?$')
+# Matches YYYY-MM-DD, 8-digit YYYYMMDD, or 4-digit MMDD date suffixes, optionally followed by -preview etc.
+# e.g. gpt-4o-2024-11-20, claude-sonnet-4-20250514, gpt-3.5-turbo-1106, gpt-4-0125-preview
+_DATE_SUFFIX = re.compile(r'-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})(?:-[a-z]+)?$')
 
 
 def deduplicate_models(model_ids: List[str]) -> List[str]:

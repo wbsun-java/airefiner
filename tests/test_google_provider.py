@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from models.google_provider import GoogleModelProvider
 
 
@@ -11,6 +13,14 @@ class TestGoogleModelDiscovery:
         models = [
             SimpleNamespace(
                 name="models/gemini-2.0-flash",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-omni-1.2-flash",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-nano-banana-2",
                 supported_actions=["generateContent"],
             ),
             SimpleNamespace(
@@ -41,3 +51,46 @@ class TestGoogleModelDiscovery:
         assert "gemini-3.5-flash" in model_ids
         assert not any(model_id.startswith("gemini-2.0-") for model_id in model_ids)
         assert not any(model_id.startswith("gemini-1.5-") for model_id in model_ids)
+
+    def test_reuses_single_client_across_discovery_and_callables(self):
+        client = Mock()
+        client.models.list.return_value = [
+            SimpleNamespace(name="models/gemini-2.5-flash", supported_actions=["generateContent"]),
+            SimpleNamespace(name="models/gemini-2.5-pro", supported_actions=["generateContent"]),
+        ]
+        fake_genai = SimpleNamespace(Client=Mock(return_value=client))
+
+        with patch("models.google_provider.genai", fake_genai):
+            provider = GoogleModelProvider("test-key")
+            models = provider._do_fetch_models()
+            for md in models:
+                provider.build_callable(md["model_name"], "test-key")
+
+        assert fake_genai.Client.call_count == 1
+
+    def test_does_not_retry_non_retryable_auth_error(self):
+        class FakeAuthError(Exception):
+            code = 401
+
+        client = Mock()
+        client.models.list.side_effect = FakeAuthError("API key not valid")
+        fake_genai = SimpleNamespace(Client=Mock(return_value=client))
+
+        with patch("models.google_provider.genai", fake_genai), \
+             patch("models.google_provider.time.sleep") as mock_sleep:
+            with pytest.raises(FakeAuthError):
+                GoogleModelProvider("bad-key")._do_fetch_models()
+
+        assert client.models.list.call_count == 1
+        mock_sleep.assert_not_called()
+
+    def test_build_callable_raises_on_empty_response(self):
+        client = Mock()
+        client.models.generate_content.return_value = SimpleNamespace(text="")
+        fake_types = SimpleNamespace(GenerateContentConfig=Mock(return_value={}))
+        fake_genai = SimpleNamespace(Client=Mock(return_value=client), types=fake_types)
+
+        with patch("models.google_provider.genai", fake_genai):
+            call = GoogleModelProvider("test-key").build_callable("gemini-2.5-flash", "test-key")
+            with pytest.raises(RuntimeError, match="empty response"):
+                call("hello")

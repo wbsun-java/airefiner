@@ -17,34 +17,45 @@ class ModelProvider(Enum):
 # Cache configuration
 CACHE_DURATION_SECONDS = 3600  # 1 hour
 
-# Input configuration
+# Input & generation configuration
 MULTILINE_TERMINATOR = "done!!!"
 DEFAULT_TEMPERATURE = 0.7
+ANTHROPIC_MAX_TOKENS = 4096
 
 
 class ModelFiltering:
-    """Model filtering configuration."""
+    """Model filtering configuration — keeps only general text and translation models."""
 
     NON_TEXT_KEYWORDS = [
-        'image', 'vision', 'dalle', 'dall-e', 'clip', 'vit', 'img', 'visual', 'pic', 'photo',
-        'sora', 'robot',
-        'babbage', 'davinci',
-        'audio', 'tts', 'whisper', 'speech', 'voice', 'sound', 'music', 'orpheus',
+        # Image / vision / visual generation
+        'image', 'imagen', 'imagine', 'vision', 'dalle', 'dall-e', 'clip', 'vit',
+        'img', 'visual', 'pic', 'photo', 'banana',
+        # Video / omni-media / animation
+        'video', 'vid', 'sora', 'veo', 'motion', 'animation', 'omni',
+        # Audio / voice / speech / music / live / realtime
+        'audio', 'tts', 'whisper', 'speech', 'voice', 'sound', 'music', 'lyria', 'orpheus',
+        'realtime', 'real-time', '-live', 'live-', 'transcribe', 'transcription', 'diarize',
+        # Embeddings / retrieval / reranking
+        'embed', 'embedding', 'similarity', 'vector', 'retrieval', 'rerank',
+        # Code / agents / computer-use / robotics
+        'code', 'codex', 'programming', 'dev', 'developer', 'computer-use', 'robot',
+        # Domain-specialized vertical / research models (not general writing/translation)
+        'health', 'medical', 'clinical', 'biomed', 'math', 'science', 'research',
+        # Moderation / safety / guard
+        'moderation', 'safety', 'content-filter', 'toxic', 'guard', 'guardian',
+        # Fine-tuning / legacy / search / edit
+        'babbage', 'davinci', 'fine-tune', 'finetune', 'training', 'custom',
+        'edit', 'search',
+        # Non-EN/ZH regional specialized models
         'arabic', 'allam',
-        'video', 'vid', 'motion', 'animation',
-        'embed', 'embedding', 'similarity', 'vector', 'retrieval',
-        'code', 'programming', 'dev', 'developer',
-        'moderation', 'safety', 'content-filter', 'toxic',
-        'fine-tune', 'finetune', 'training', 'custom',
-        'math', 'science', 'research',
-        'guard', 'guardian', 'safety-model',
-        'edit', 'davinci-edit', 'curie-edit',
-        'realtime', 'real-time', 'search', 'transcribe', 'transcription'
     ]
 
     PROVIDER_EXCLUSIONS: Dict[str, List[str]] = {
-        ModelProvider.OPENAI.value: ['davinci-edit', 'curie-edit', 'babbage-edit', 'ada-edit', 'o1-pro'],
-        ModelProvider.GOOGLE.value: ['bison', 'gecko', 'otter', 'unicorn', 'computer-use'],
+        ModelProvider.OPENAI.value: [
+            'davinci-edit', 'curie-edit', 'babbage-edit', 'ada-edit',
+            'o1-pro', 'o3-pro', 'instruct',
+        ],
+        ModelProvider.GOOGLE.value: ['bison', 'gecko', 'otter', 'unicorn'],
         ModelProvider.ANTHROPIC.value: [],
         ModelProvider.XAI.value: [],
     }

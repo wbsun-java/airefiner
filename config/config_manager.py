@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Any
 
 from config.constants import ModelProvider, TaskConfiguration
-from utils.logger import info, warning, error as log_error
+from utils.logger import info, error as log_error
 
 
 # Hardcoded tasks - these don't change at runtime
@@ -101,10 +101,7 @@ def load_config() -> ApplicationConfiguration:
     info("Configuration loaded and validated successfully")
 
     available_providers = config.api_config.get_available_providers()
-    info(f"Available API providers: {', '.join(available_providers) if available_providers else 'None'}")
-
-    if not available_providers:
-        warning("No API keys found - application may not function properly")
+    info(f"Available API providers: {', '.join(available_providers)}")
 
     return config
 

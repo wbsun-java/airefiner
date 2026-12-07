@@ -406,7 +406,6 @@ body {
   transform: translateY(-1px);
   box-shadow: 0 0 0 1px var(--indigo), 0 6px 24px rgba(99,102,241,0.4);
 }
-.task-card input[type="radio"] { display: none; }
 
 /* Checkmark badge on active card */
 .task-card::after {
@@ -517,18 +516,15 @@ body {
 .provider-badge.anthropic { border-color: #f59e0b; color: #f59e0b; background: rgba(245,158,11,0.08); }
 .provider-badge.google    { border-color: #3b82f6; color: #3b82f6; background: rgba(59,130,246,0.08); }
 .provider-badge.xai       { border-color: #a855f7; color: #a855f7; background: rgba(168,85,247,0.08); }
-.provider-badge.groq      { border-color: #22d3ee; color: #22d3ee; background: rgba(34,211,238,0.08); }
 .provider-badge.openai.selected    { background: rgba(16,185,129,0.18);  box-shadow: 0 0 10px rgba(16,185,129,0.3); }
 .provider-badge.anthropic.selected { background: rgba(245,158,11,0.18);  box-shadow: 0 0 10px rgba(245,158,11,0.3); }
 .provider-badge.google.selected    { background: rgba(59,130,246,0.18);  box-shadow: 0 0 10px rgba(59,130,246,0.3); }
 .provider-badge.xai.selected       { background: rgba(168,85,247,0.18);  box-shadow: 0 0 10px rgba(168,85,247,0.3); }
-.provider-badge.groq.selected      { background: rgba(34,211,238,0.18);  box-shadow: 0 0 10px rgba(34,211,238,0.3); }
 
 /* ============================================================
    EDITOR PANEL
    ============================================================ */
 .editor-body { display: flex; flex-direction: column; gap: 20px; }
-.editor-section {}
 .editor-section-header {
   display: flex;
   justify-content: space-between;
@@ -769,18 +765,6 @@ body {
   font-size: 0.75rem;
   color: var(--violet);
 }
-
-/* ============================================================
-   LOADING SKELETON
-   ============================================================ */
-.skeleton {
-  background: linear-gradient(90deg, var(--bg-2) 25%, var(--bg-3) 50%, var(--bg-2) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.5s infinite;
-  border-radius: var(--radius-sm);
-  height: 14px;
-}
-@keyframes shimmer { 0%{background-position:200% 0;} 100%{background-position:-200% 0;} }
 
 /* ============================================================
    RESPONSIVE

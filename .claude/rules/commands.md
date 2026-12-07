@@ -3,8 +3,12 @@ description: Common commands for running the app and tests
 ---
 
 ```bash
-# Run the application
+# Run the CLI application
 python3 main.py
+
+# Run the web interface (Flask, http://localhost:5000)
+python3 web_main.py
+python3 web_main.py --port 8080 --debug
 
 # Run all unit tests
 python3 -m pytest tests/
@@ -16,4 +20,4 @@ python3 -m pytest tests/test_app_manager.py
 python3 -m pytest tests/test_app_manager.py::TestTaskProcessor::test_execute_task_success
 ```
 
-Live provider calls require real API keys in `.env` and are not part of the default unit suite.
+Live provider calls require real API keys in `.env` and are not part of the default unit suite. Flask is only needed for web mode, not the CLI.

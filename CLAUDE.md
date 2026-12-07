@@ -5,8 +5,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```bash
-# Run the application
+# Run the CLI application
 python3 main.py
+
+# Run the web interface (Flask, http://localhost:5000)
+python3 web_main.py
+python3 web_main.py --port 8080 --debug
 
 # Run all unit tests
 python3 -m pytest tests/
@@ -18,23 +22,26 @@ python3 -m pytest tests/test_app_manager.py
 python3 -m pytest tests/test_app_manager.py::TestTaskProcessor::test_execute_task_success
 ```
 
-Live provider calls require real API keys in `.env` and are not part of the default unit suite.
+Live provider calls require real API keys in `.env` and are not part of the default unit suite. Flask is only needed for web mode, not the CLI.
 
 ## Architecture
 
-The application has a strict 4-layer separation:
+Two entry points share the same core; all business logic lives below the entry-point layer:
 
-```
-main.py (AIRefinerApp)
-  └── ui/console_interface.py      # All user I/O — no business logic
-  └── core/app_manager.py          # ApplicationManager + TaskProcessor — no I/O
+```text
+main.py (AIRefinerApp, CLI)      web_main.py → web/app.py (Flask app factory)
+  └── ui/console_interface.py      └── web/templates + web/static (vanilla JS UI)
+  └────────────┬────────────────────────────┘
+        core/app_manager.py        # ApplicationManager + TaskProcessor — no I/O
         └── models/model_loader.py # Orchestrates provider loading + caching
               └── models/*_provider.py  # One file per AI provider
 ```
 
-**Startup flow:** `load_config()` → `app_manager.initialize()` → `model_loader.initialize_models()` → `get_model_definitions()` (fetches from all 4 providers in parallel via `ThreadPoolExecutor`) → main loop.
+**Startup flow:** `load_config()` → `app_manager.initialize()` → `model_loader.initialize_models()` → `get_model_definitions()` (fetches from all 4 providers in parallel via `ThreadPoolExecutor`) → main loop (CLI) or Flask routes (web).
 
 **Request flow:** UI collects text → `ApplicationManager.process_text()` → `TaskProcessor.execute_task()` → formats the task prompt with `{user_text}` → invokes the model `Callable[[str], str]` through the model's `CircuitBreaker`.
+
+**Web API** (`web/app.py`): `GET /api/status` (models + tasks), `POST /api/refresh` (resets the model cache and re-fetches), `POST /api/refine` (`{model, task_key, text}`). The web layer is stateless: it calls `manager.task_processor.execute_task(model, text, task_id)` directly and must NOT mutate `manager.selected_model` / `manager.selected_task` — those are CLI session state.
 
 ## Key Design Patterns
 
@@ -42,11 +49,17 @@ main.py (AIRefinerApp)
 
 **Provider contract** (`models/base_model_provider.py`): Every provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id, api_key) -> Callable[[str], str]`. The `create_model_definition()` base method produces the standardized dict (`key`, `model_name`, `provider`) consumed by `initialize_models()`.
 
+**Model definition cache** (`models/model_loader.py`): `get_model_definitions()` caches results in module-level `_model_cache` for `CACHE_DURATION_SECONDS` (1 hour, defined in `config/constants.py`). The web `/api/refresh` endpoint force-clears this cache to re-fetch from provider APIs.
+
 **Model keys** follow the format `"{provider}/{display_name}"` (e.g. `"anthropic/Claude Sonnet 4"`). These are the keys used throughout `ApplicationManager._models`.
 
 **Task IDs** are constants on `TaskConfiguration` in `config/constants.py`. Always use the constant (e.g. `TaskConfiguration.REFINE_PRESENTATION`), never raw strings — the prompt map in `TaskProcessor.execute_task()` uses these as dict keys.
 
 **xAI uses the native `xai-sdk`**: `models/xai_provider.py` uses `client.models.list_language_models()` for model listing and the chat builder pattern (`client.chat.create` → `chat.append(user(...))` → `chat.sample()`) for inference.
+
+**SDK imports**: `anthropic`, `openai`, and `xai_sdk` are imported unconditionally at module level. `google.genai` is the exception — it uses a guarded import (`genai = None` on `ImportError`) with explicit checks in `build_callable()` and `_do_fetch_models()`. Keep this asymmetry.
+
+**Google model lifecycle filtering** (`models/google_provider.py`): `_RETIRED_MODEL_PREFIXES` (`gemini-1.0-`, `gemini-1.5-`, `gemini-2.0-`) drops shut-down model families that Google's `models.list()` still returns. This is deliberately separate from capability filtering in `model_filter.py`.
 
 **Model filtering** (`models/model_filter.py`): `is_text_model()` applies keyword blocklist from `ModelFiltering.NON_TEXT_KEYWORDS` and per-provider exclusions from `ModelFiltering.PROVIDER_EXCLUSIONS`. `deduplicate_models()` drops dated snapshot IDs (e.g. `gpt-4o-2024-11-20`) when a base ID (e.g. `gpt-4o`) exists.
 

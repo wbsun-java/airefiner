@@ -30,22 +30,22 @@ const state = {
    DOM refs
    ================================================================ */
 const $ = (id) => document.getElementById(id);
-const modelSelect   = $('modelSelect');
-const taskCards     = $('taskCards');
-const inputText     = $('inputText');
-const charCount     = $('charCount');
-const processBtn    = $('processBtn');
-const btnContent    = $('btnContent');
-const btnSpinner    = $('btnSpinner');
-const processMeta   = $('processMeta');
-const outputSection = $('outputSection');
-const outputText    = $('outputText');
-const errorBanner   = $('errorBanner');
-const errorMessage  = $('errorMessage');
-const copyBtn       = $('copyBtn');
-const clearInputBtn = $('clearInputBtn');
-const statusBadge   = $('statusBadge');
-const statusText    = $('statusText');
+const modelSelect      = $('modelSelect');
+const taskCards        = $('taskCards');
+const inputText        = $('inputText');
+const charCount        = $('charCount');
+const processBtn       = $('processBtn');
+const btnContent       = $('btnContent');
+const btnSpinner       = $('btnSpinner');
+const processMeta      = $('processMeta');
+const outputSection    = $('outputSection');
+const outputText       = $('outputText');
+const errorBanner      = $('errorBanner');
+const errorMessage     = $('errorMessage');
+const copyBtn          = $('copyBtn');
+const clearInputBtn    = $('clearInputBtn');
+const statusBadge      = $('statusBadge');
+const statusText       = $('statusText');
 const providerBadges   = $('providerBadges');
 const refreshModelsBtn = $('refreshModelsBtn');
 const refreshIcon      = $('refreshIcon');
@@ -56,9 +56,9 @@ const errorDismissBtn  = $('errorDismissBtn');
    Utility helpers
    ================================================================ */
 
-function setStatus(text, state) {
+function setStatus(text, statusClass) {
   statusText.textContent = text;
-  statusBadge.className = 'status-badge ' + (state || '');
+  statusBadge.className = 'status-badge ' + (statusClass || '');
 }
 
 function showError(msg) {
@@ -91,21 +91,27 @@ function extractProviders(models) {
 }
 
 function renderProviderBadges(providers) {
-  providerBadges.innerHTML = '';
+  providerBadges.textContent = '';
   if (providers.length === 0) {
-    providerBadges.innerHTML = '<span style="font-size:0.8rem;color:var(--text-muted)">No providers available</span>';
+    const empty = document.createElement('span');
+    empty.style.fontSize = '0.8rem';
+    empty.style.color = 'var(--text-muted)';
+    empty.textContent = 'No providers available';
+    providerBadges.appendChild(empty);
     return;
   }
+  const fragment = document.createDocumentFragment();
   providers.forEach((p) => {
     const badge = document.createElement('button');
     badge.type = 'button';
     badge.className = `provider-badge ${p}`;
     badge.textContent = p;
     badge.dataset.provider = p;
-    badge.setAttribute('aria-label', `Filter to ${p} models`);
+    badge.setAttribute('aria-label', `Select ${p} models`);
     badge.addEventListener('click', () => selectProvider(p));
-    providerBadges.appendChild(badge);
+    fragment.appendChild(badge);
   });
+  providerBadges.appendChild(fragment);
 }
 
 /** Jump the dropdown to the first model belonging to `provider` and highlight the badge. */
@@ -128,12 +134,13 @@ function syncBadgeToModel(modelKey) {
 }
 
 function renderModelSelect(models) {
-  modelSelect.innerHTML = '';
+  modelSelect.textContent = '';
   if (models.length === 0) {
     const opt = document.createElement('option');
     opt.value = '';
     opt.textContent = 'No models available';
     modelSelect.appendChild(opt);
+    state.selectedModel = '';
     return;
   }
 
@@ -146,50 +153,78 @@ function renderModelSelect(models) {
     grouped[provider].push(m);
   });
 
+  const fragment = document.createDocumentFragment();
   Object.entries(grouped).forEach(([provider, providerModels]) => {
     const group = document.createElement('optgroup');
-    group.label = provider.charAt(0).toUpperCase() + provider.slice(1);
+    group.label = provider.toLowerCase() === 'xai'
+      ? 'xAI'
+      : provider.charAt(0).toUpperCase() + provider.slice(1);
     providerModels.forEach((m) => {
       const opt = document.createElement('option');
       opt.value = m;
-      // Pretty display: strip "provider/" prefix
       const slash = m.indexOf('/');
       opt.textContent = slash !== -1 ? m.slice(slash + 1) : m;
       group.appendChild(opt);
     });
-    modelSelect.appendChild(group);
+    fragment.appendChild(group);
   });
+  modelSelect.appendChild(fragment);
 
-  // Default selection
-  state.selectedModel = models[0];
-  modelSelect.value = models[0];
-  syncBadgeToModel(models[0]);
+  // Preserve current selection if still available, else select first model
+  const nextModel = models.includes(state.selectedModel) ? state.selectedModel : models[0];
+  state.selectedModel = nextModel;
+  modelSelect.value = nextModel;
+  syncBadgeToModel(nextModel);
 }
 
 function renderTaskCards(tasks) {
-  taskCards.innerHTML = '';
+  taskCards.textContent = '';
+  const fragment = document.createDocumentFragment();
+
   tasks.forEach((task) => {
     const meta = TASK_META[task.key] || { icon: '⚙️', desc: '' };
+    const isActive = task.key === state.selectedTaskKey;
+
     const card = document.createElement('div');
-    card.className = 'task-card' + (task.key === state.selectedTaskKey ? ' active' : '');
-    card.setAttribute('role', 'button');
-    card.setAttribute('aria-pressed', task.key === state.selectedTaskKey ? 'true' : 'false');
+    card.className = 'task-card' + (isActive ? ' active' : '');
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', isActive ? 'true' : 'false');
     card.setAttribute('tabindex', '0');
     card.dataset.key = task.key;
-    card.innerHTML = `
-      <span class="task-icon" aria-hidden="true">${meta.icon}</span>
-      <span class="task-info">
-        <span class="task-name">${task.name}</span>
-        <span class="task-desc">${meta.desc}</span>
-      </span>`;
+
+    const icon = document.createElement('span');
+    icon.className = 'task-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = meta.icon;
+
+    const info = document.createElement('span');
+    info.className = 'task-info';
+
+    const name = document.createElement('span');
+    name.className = 'task-name';
+    name.textContent = task.name;
+
+    const desc = document.createElement('span');
+    desc.className = 'task-desc';
+    desc.textContent = meta.desc;
+
+    info.appendChild(name);
+    info.appendChild(desc);
+    card.appendChild(icon);
+    card.appendChild(info);
 
     card.addEventListener('click', () => selectTask(task.key));
     card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTask(task.key); }
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        selectTask(task.key);
+      }
     });
 
-    taskCards.appendChild(card);
+    fragment.appendChild(card);
   });
+
+  taskCards.appendChild(fragment);
 }
 
 function selectTask(key) {
@@ -197,13 +232,24 @@ function selectTask(key) {
   document.querySelectorAll('.task-card').forEach((card) => {
     const isActive = card.dataset.key === key;
     card.classList.toggle('active', isActive);
-    card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    card.setAttribute('aria-checked', isActive ? 'true' : 'false');
   });
-  // Update process button label
+
   const task = state.tasks.find((t) => t.key === key);
   if (task) {
     const meta = TASK_META[key] || {};
-    btnContent.innerHTML = `<span class="btn-icon" aria-hidden="true">${meta.icon || '✨'}</span><span>${task.name.split('(')[0].trim()}</span>`;
+    btnContent.textContent = '';
+
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'btn-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
+    iconSpan.textContent = meta.icon || '✨';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = task.name.split('(')[0].trim();
+
+    btnContent.appendChild(iconSpan);
+    btnContent.appendChild(labelSpan);
   }
 }
 
@@ -284,7 +330,6 @@ async function processText() {
     outputSection.hidden = false;
     processMeta.textContent = `Completed in ${elapsed}s · ${data.model}`;
 
-    // Smooth scroll to output
     outputSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
     showError('Network error: ' + err.message);
@@ -304,7 +349,6 @@ async function refreshModels() {
   hideError();
 
   try {
-    // Ask the server to clear its cache and re-fetch
     const res = await fetch('/api/refresh', { method: 'POST' });
     const data = await res.json();
 
@@ -313,11 +357,10 @@ async function refreshModels() {
       return;
     }
 
-    // Re-render model list and provider badges with fresh data
     state.models = data.models;
     renderModelSelect(data.models);
     renderProviderBadges(extractProviders(data.models));
-    syncBadgeToModel(state.selectedModel || data.models[0]);
+    if (state.selectedModel) syncBadgeToModel(state.selectedModel);
     setStatus(`${data.models.length} models ready`, 'online');
     refreshLabel.textContent = '✓ Done';
     setTimeout(() => { refreshLabel.textContent = 'Refresh'; }, 2000);
@@ -330,7 +373,6 @@ async function refreshModels() {
   }
 }
 
-
 async function copyResult() {
   const text = outputText.textContent;
   if (!text) return;
@@ -339,7 +381,6 @@ async function copyResult() {
     copyBtn.textContent = '✅ Copied!';
     setTimeout(() => { copyBtn.textContent = '⎘ Copy'; }, 2000);
   } catch {
-    // Fallback for older browsers
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';

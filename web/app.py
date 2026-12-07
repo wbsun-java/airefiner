@@ -2,61 +2,45 @@
 AIRefiner Web Server
 ====================
 Flask-based web interface for AIRefiner.
-Reuses the EXACT same core business logic as the CLI (core.app_manager).
-Zero modifications to existing code.
+Reuses the core business logic from core.app_manager.
 
 Run via:  python web_main.py   (from the project root)
 CLI mode: python main.py
 """
 
-import sys
 import os
+import sys
+from typing import Optional
 
-# ---------------------------------------------------------------------------
-# Ensure project root is on sys.path so imports work (same as CLI main.py)
-# ---------------------------------------------------------------------------
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from flask import Flask, jsonify, request, render_template
 from dotenv import load_dotenv
+from flask import Flask, jsonify, request, render_template
+
+from config.config_manager import load_config, TASKS
+from core.app_manager import ApplicationManager
 from utils.error_handler import ProcessingError
 
-# Load .env exactly as CLI main.py does
-load_dotenv(dotenv_path=os.path.join(PROJECT_ROOT, '.env'))
 
-from config.config_manager import load_config, get_config, TASKS
-from core.app_manager import ApplicationManager
-
-# ---------------------------------------------------------------------------
-# App factory
-# ---------------------------------------------------------------------------
-
-def create_app() -> Flask:
+def create_app(manager: Optional[ApplicationManager] = None) -> Flask:
     template_dir = os.path.join(os.path.dirname(__file__), 'templates')
     static_dir = os.path.join(os.path.dirname(__file__), 'static')
 
     app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
     app.config['JSON_AS_ASCII'] = False  # Support Chinese characters in JSON
 
-    # ------------------------------------------------------------------
-    # Initialise the shared ApplicationManager once at startup
-    # ------------------------------------------------------------------
-    try:
-        load_config()
-        manager = ApplicationManager()
-        manager.initialize()
-    except Exception as exc:
-        # Store the error; API endpoints will surface it gracefully
-        manager = None
-        _init_error = str(exc)
-    else:
-        _init_error = None
-
-    # ------------------------------------------------------------------
-    # Routes
-    # ------------------------------------------------------------------
+    _init_error: Optional[str] = None
+    if manager is None:
+        load_dotenv(dotenv_path=os.path.join(PROJECT_ROOT, '.env'))
+        try:
+            load_config()
+            manager = ApplicationManager()
+            manager.initialize()
+        except Exception as exc:
+            manager = None
+            _init_error = str(exc)
 
     @app.route('/')
     def index():
@@ -81,14 +65,7 @@ def create_app() -> Flask:
         if manager is None:
             return jsonify({'ok': False, 'error': _init_error}), 503
         try:
-            import models.model_loader as ml
-            # Reset the module-level cache so next call re-fetches from APIs
-            ml._model_cache = {}
-            ml._cache_timestamp = 0
-            new_models, errors = ml.initialize_models()
-            manager._models = new_models
-            manager._initialization_errors = errors
-            models_list = manager.get_available_models()
+            models_list = manager.refresh_models()
             return jsonify({'ok': True, 'models': models_list, 'count': len(models_list)})
         except Exception as e:
             return jsonify({'ok': False, 'error': str(e)}), 500
@@ -111,7 +88,6 @@ def create_app() -> Flask:
         task_key = (data.get('task_key') or '').strip()
         text = (data.get('text') or '').strip()
 
-        # Validate
         if not model:
             return jsonify({'ok': False, 'error': 'model is required'}), 400
         if task_key not in TASKS:
@@ -123,8 +99,8 @@ def create_app() -> Flask:
         if model not in available:
             return jsonify({'ok': False, 'error': f'Unknown model: {model}'}), 400
 
-        # --- Stateless execution: derive task_id from request, call processor directly ---
-        # Do NOT mutate manager.selected_task / manager.selected_model — those are CLI state.
+        # Stateless execution: derive task_id from request and call TaskProcessor directly.
+        # Never mutate manager.selected_task / manager.selected_model (CLI session state).
         task = TASKS[task_key]
         task_id = task['id']
 

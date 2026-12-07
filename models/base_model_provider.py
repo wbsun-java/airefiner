@@ -2,6 +2,7 @@
 Base classes for model providers to eliminate code duplication.
 """
 
+import threading
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional, Callable
 
@@ -19,6 +20,21 @@ class BaseModelProvider(ABC, LoggerMixin):
         self.api_key = api_key
         self.provider_name = provider_name
         self.default_temperature = DEFAULT_TEMPERATURE
+        self._client: Any = None
+        self._client_api_key: Optional[str] = None
+        self._client_lock = threading.Lock()
+
+    def _get_or_create_client(
+        self, factory: Callable[[str], Any], api_key: Optional[str] = None
+    ) -> Any:
+        """Return a cached SDK client for this provider, creating it once per API key."""
+        key = api_key if api_key is not None else self.api_key
+        if self._client is None or self._client_api_key != key:
+            with self._client_lock:
+                if self._client is None or self._client_api_key != key:
+                    self._client = factory(key)
+                    self._client_api_key = key
+        return self._client
 
     def fetch_models(self) -> List[Dict[str, Any]]:
         """Fetch models, falling back to get_fallback_models() on any error."""

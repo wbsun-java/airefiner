@@ -1,6 +1,6 @@
 # AIRefiner
 
-A console AI-powered text processing tool for **refining, translating, and improving business communications**. Features a clean layered architecture, dynamic model fetching from 4 AI providers (native SDKs), intelligent model filtering, and automatic English ↔ Chinese language detection with task continuity.
+A console and web AI-powered text processing tool for **refining, translating, and improving business communications**. Features a clean layered architecture, dynamic model fetching from 4 AI providers (native SDKs), intelligent model filtering, and automatic English ↔ Chinese language detection with task continuity.
 
 ## Program Objective
 
@@ -35,7 +35,8 @@ The program offers previous-result improvement only when continuing with the sam
 
 ```
 airefiner/
-├── main.py                    # Application entry point
+├── main.py                    # CLI entry point
+├── web_main.py                # Flask web server entry point
 ├── requirements.txt           # Dependencies
 ├── pytest.ini                 # Test configuration
 ├── .env                       # API keys (user-created, not in repo)
@@ -47,12 +48,17 @@ airefiner/
 ├── core/                      # Business logic layer
 │   └── app_manager.py         # ApplicationManager + TaskProcessor
 │
-├── ui/                        # User interface layer
+├── ui/                        # Console user interface layer
 │   └── console_interface.py   # Console UI with grouped model display
+│
+├── web/                       # Flask web interface
+│   ├── app.py                 # Flask app factory and REST API
+│   ├── templates/index.html   # Web UI markup
+│   └── static/                # Vanilla JS, CSS, and assets
 │
 ├── models/                    # AI model management
 │   ├── model_loader.py        # Orchestrator: fetch, cache, initialize
-│   ├── base_model_provider.py # Abstract base class for providers
+│   ├── base_model_provider.py # Abstract base class with shared client caching
 │   ├── openai_provider.py     # OpenAI (GPT)
 │   ├── google_provider.py     # Google (Gemini)
 │   ├── anthropic_provider.py  # Anthropic (Claude)
@@ -67,14 +73,19 @@ airefiner/
 │   ├── input_helpers.py       # Multi-line input handling
 │   ├── translation_handler.py # Language detection and auto-translation
 │   ├── logger.py              # Structured console logging
-│   └── error_handler.py       # Exceptions, circuit breaker
+│   └── error_handler.py       # Exceptions, thread-safe circuit breaker
 │
-├── tests/                     # Unit tests (pytest)
+├── tests/                     # Offline unit tests (pytest)
 │   ├── conftest.py
 │   ├── test_app_manager.py
 │   ├── test_base_model_provider.py
 │   ├── test_config_manager.py
-│   └── test_error_handler.py
+│   ├── test_error_handler.py
+│   ├── test_google_provider.py
+│   ├── test_model_filter.py
+│   ├── test_model_loader.py
+│   ├── test_translation_handler.py
+│   └── test_web_app.py
 │
 └── docs/                      # Design notes and plans
     └── superpowers/           # Specs and implementation plans
@@ -111,7 +122,12 @@ python3 -m pytest tests/
 ### Run the application
 
 ```bash
+# Console (CLI) mode
 python3 main.py
+
+# Web UI mode (http://localhost:5000)
+python3 web_main.py
+python3 web_main.py --port 8080 --debug
 ```
 
 ### Run tests

@@ -14,7 +14,7 @@ from config.config_manager import (
     get_config,
     TASKS,
 )
-from config.constants import ModelProvider, TaskConfiguration
+from config.constants import ModelProvider
 
 
 class TestAPIConfiguration:

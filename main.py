@@ -106,7 +106,7 @@ class AIRefinerApp(LoggerMixin):
         Returns:
             True to continue with current selections, False to reset to main menu
         """
-        # Check if user can refine further (now available for all tasks)py
+        # Check if user can refine further (available for all tasks)
         if self.app_manager.should_refine_further():
             return self.ui.get_refine_choice()
         return False

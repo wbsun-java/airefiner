@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+import prompts.refine_prompts  # noqa: F401 - ensure submodule is loaded for isolated patch() calls
 from core.app_manager import TaskProcessor, ApplicationManager
 from utils.error_handler import ModelInitializationError, ProcessingError
 
@@ -82,7 +83,7 @@ class TestTaskProcessor:
     def test_open_circuit_raises_without_calling_model(
         self, task_processor, mock_get_model
     ):
-        from utils.error_handler import CircuitBreaker, APIError
+        from utils.error_handler import APIError
         mock_model = Mock(side_effect=RuntimeError("API down"))
         mock_get_model.return_value = mock_model
 
@@ -199,8 +200,27 @@ class TestApplicationManager:
         assert isinstance(exc_info.value.original_error, RuntimeError)
 
     def test_get_available_models(self, app_manager):
-        app_manager._models = {'model2': Mock(), 'model1': Mock(), 'model3': Mock()}
-        assert app_manager.get_available_models() == ['model1', 'model2', 'model3']
+        app_manager._models = {'model2': Mock(), 'model10': Mock(), 'model1': Mock()}
+        assert app_manager.get_available_models() == ['model1', 'model2', 'model10']
+
+    @patch('core.app_manager.model_loader.initialize_models')
+    @patch('core.app_manager.model_loader.clear_cache')
+    def test_refresh_models_clears_cache_updates_errors_and_resets_breakers(
+        self, mock_clear_cache, mock_initialize, app_manager
+    ):
+        app_manager.task_processor.circuit_breakers['old/m'] = Mock()
+        mock_initialize.return_value = (
+            {'openai/gpt-4o': Mock()},
+            {'google/gemini': 'init failed'},
+        )
+
+        models = app_manager.refresh_models()
+
+        mock_clear_cache.assert_called_once()
+        mock_initialize.assert_called_once()
+        assert models == ['openai/gpt-4o']
+        assert app_manager._errors == {'google/gemini': 'init failed'}
+        assert app_manager.task_processor.circuit_breakers == {}
 
     def test_process_text_no_model(self, app_manager):
         result = app_manager.process_text("test input")

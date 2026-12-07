@@ -2,15 +2,11 @@
 Centralized error handling for the AIRefiner project.
 """
 
+import threading
 import time
 from typing import Any, Callable, Optional
 
 from utils.logger import LoggerMixin
-
-try:
-    from google.api_core.exceptions import ResourceExhausted
-except ImportError:
-    ResourceExhausted = None
 
 
 class AIRefinerError(Exception):
@@ -69,17 +65,18 @@ class ErrorHandler(LoggerMixin):
         elif isinstance(error, APIError):
             return f"API error with {error.provider}: {error.message}"
 
-        if ResourceExhausted and isinstance(error, ResourceExhausted):
-            return "Google API quota exceeded. Please wait and try again, or select a different model."
-
-        if "429" in str(error) or "rate_limit_exceeded" in str(error).lower():
+        status_code = getattr(error, "code", None) or getattr(error, "status_code", None)
+        error_lower = str(error).lower()
+        if (status_code == 429 or "429" in error_lower or
+                "rate_limit_exceeded" in error_lower or
+                "resource_exhausted" in error_lower):
             return "API rate limit or quota exceeded. Please wait and try again, or select a different model."
 
         return f"An unexpected error occurred: {str(error)}"
 
 
 class CircuitBreaker(LoggerMixin):
-    """Circuit breaker pattern for failing operations."""
+    """Thread-safe circuit breaker pattern for failing operations."""
 
     STATE_CLOSED = "closed"
     STATE_OPEN = "open"
@@ -93,38 +90,43 @@ class CircuitBreaker(LoggerMixin):
         self.failure_count = 0
         self.last_failure_time: Optional[float] = None
         self.state = self.STATE_CLOSED
+        self._lock = threading.Lock()
 
     def call(self, func: Callable, *args, **kwargs) -> Any:
-        current_time = time.time()
+        with self._lock:
+            current_time = time.time()
 
-        if (self.state == self.STATE_OPEN and self.last_failure_time and
-                current_time - self.last_failure_time > self.recovery_timeout):
-            self.state = self.STATE_HALF_OPEN
-            self.logger.info(f"Circuit breaker for '{self.name}' entering half-open state")
+            if (self.state == self.STATE_OPEN and self.last_failure_time and
+                    current_time - self.last_failure_time > self.recovery_timeout):
+                self.state = self.STATE_HALF_OPEN
+                self.logger.info(f"Circuit breaker for '{self.name}' entering half-open state")
 
-        if self.state == self.STATE_OPEN:
-            raise APIError(
-                f"Circuit breaker is open for '{self.name}'. The model has failed repeatedly and is temporarily unavailable.",
-                self.name
-            )
+            if self.state == self.STATE_OPEN:
+                raise APIError(
+                    f"Circuit breaker is open for '{self.name}'. The model has failed repeatedly and is temporarily unavailable.",
+                    self.name
+                )
 
         try:
             result = func(*args, **kwargs)
+        except Exception as e:
+            with self._lock:
+                self.failure_count += 1
+                self.last_failure_time = time.time()
+                if self.failure_count >= self.failure_threshold:
+                    self.state = self.STATE_OPEN
+                    self.logger.error(
+                        f"Circuit breaker opened for '{self.name}' after {self.failure_count} failures"
+                    )
+            raise e
+
+        with self._lock:
             if self.state == self.STATE_HALF_OPEN:
                 self.state = self.STATE_CLOSED
-                self.failure_count = 0
                 self.logger.info(f"Circuit breaker for '{self.name}' reset to closed state")
-            return result
+            self.failure_count = 0
 
-        except Exception as e:
-            self.failure_count += 1
-            self.last_failure_time = current_time
-            if self.failure_count >= self.failure_threshold:
-                self.state = self.STATE_OPEN
-                self.logger.error(
-                    f"Circuit breaker opened for '{self.name}' after {self.failure_count} failures"
-                )
-            raise e
+        return result
 
 
 _error_handler = ErrorHandler()
