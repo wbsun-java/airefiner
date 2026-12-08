@@ -2,7 +2,7 @@
 Unit tests for model filtering, snapshot deduplication, and natural sorting.
 """
 
-from models.model_filter import deduplicate_models, is_text_model, natural_sort_key
+from models.model_filter import clean_display_name, deduplicate_models, is_text_model, natural_sort_key
 
 
 class TestIsTextModel:
@@ -85,6 +85,22 @@ class TestDeduplicateModels:
             "grok-4.20-0415-reasoning",
             "grok-4.20-non-reasoning",
         ]
+
+
+class TestCleanDisplayName:
+    def test_strips_inline_and_trailing_timestamps(self):
+        assert clean_display_name("grok-4.20-0309-non-reasoning") == "grok-4.20-non-reasoning"
+        assert clean_display_name("grok-4.20-0309-reasoning") == "grok-4.20-reasoning"
+        assert clean_display_name("grok-4-0709") == "grok-4"
+        assert clean_display_name("gpt-4o-2024-11-20") == "gpt-4o"
+        assert clean_display_name("claude-sonnet-4-20250514") == "claude-sonnet-4"
+        assert clean_display_name("gemini-2.5-flash-preview-05-20") == "gemini-2.5-flash-preview"
+
+    def test_preserves_non_date_numbers(self):
+        assert clean_display_name("gpt-4o") == "gpt-4o"
+        assert clean_display_name("gemini-2.5-pro") == "gemini-2.5-pro"
+        assert clean_display_name("llama3-70b-8192") == "llama3-70b-8192"
+        assert clean_display_name("claude-opus-4-6") == "claude-opus-4-6"
 
 
 class TestNaturalSortKey:

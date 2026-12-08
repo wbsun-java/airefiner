@@ -93,3 +93,10 @@ class TestClientCaching:
 
         assert first == ("client", "key-1")
         assert second == ("client", "key-2")
+
+
+class TestCreateModelDefinition:
+    def test_strips_date_from_display_key_but_keeps_raw_model_name(self, provider):
+        defn = provider.create_model_definition("grok-4.20-0309-non-reasoning")
+        assert defn["key"] == "testprovider/grok-4.20-non-reasoning"
+        assert defn["model_name"] == "grok-4.20-0309-non-reasoning"

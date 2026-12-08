@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional, Callable
 
 from config.constants import DEFAULT_TEMPERATURE
-from models.model_filter import is_text_model
+from models.model_filter import clean_display_name, is_text_model
 from utils.logger import info, error, LoggerMixin
 
 
@@ -69,7 +69,7 @@ class BaseModelProvider(ABC, LoggerMixin):
         self, model_id: str, display_name: Optional[str] = None
     ) -> Dict[str, Any]:
         if display_name is None:
-            display_name = model_id
+            display_name = clean_display_name(model_id)
         return {
             "key": f"{self.provider_name}/{display_name}",
             "model_name": model_id,

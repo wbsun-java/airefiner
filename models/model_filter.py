@@ -8,13 +8,32 @@ from typing import List, Dict
 from config.constants import ModelFiltering
 from utils.logger import debug
 
-# Date token: YYYY-MM-DD, 8-digit YYYYMMDD, or valid 4-digit MMDD (0101–1231)
-_DATE_TOKEN = r'(\d{4}-\d{2}-\d{2}|\d{8}|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))'
+# Date token: YYYY-MM-DD, 8-digit YYYYMMDD, MM-DD, or valid 4-digit MMDD (0101–1231)
+_DATE_TOKEN = (
+    r'(\d{4}-\d{2}-\d{2}'
+    r'|\d{8}'
+    r'|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])'
+    r'|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))'
+)
 # Trailing date suffix, optionally followed by -preview / -exp / -beta
 # e.g. gpt-4o-2024-11-20, claude-sonnet-4-20250514, gpt-4-0125-preview, grok-4-0709
 _TRAILING_DATE = re.compile(rf'-{_DATE_TOKEN}(?:-(?:preview|exp|beta))?$')
 # Inline date before a variant suffix, e.g. grok-4.20-0309-non-reasoning -> grok-4.20-non-reasoning
 _INLINE_DATE = re.compile(rf'-{_DATE_TOKEN}(?=-)')
+# Any date segment bounded by '-' or end-of-string (used for clean display names)
+_DATE_SEGMENT = re.compile(rf'-{_DATE_TOKEN}(?=-|$)')
+
+
+def clean_display_name(model_id: str) -> str:
+    """
+    Strip release date timestamps from a model ID for cleaner UI display.
+    The original model_id is still preserved in model_name for provider API calls.
+    e.g. 'grok-4.20-0309-non-reasoning' -> 'grok-4.20-non-reasoning'
+         'grok-4.20-0309-reasoning'     -> 'grok-4.20-reasoning'
+         'grok-4-0709'                  -> 'grok-4'
+    """
+    cleaned = _DATE_SEGMENT.sub('', model_id)
+    return cleaned or model_id
 
 
 def deduplicate_models(model_ids: List[str]) -> List[str]:
@@ -45,8 +64,9 @@ def deduplicate_models(model_ids: List[str]) -> List[str]:
 
     result = list(undated)
     for base, versions in dated.items():
-        if base not in model_set:
-            result.append(max(versions, key=lambda x: x[1])[0])
+        latest = max(versions, key=lambda x: x[1])[0]
+        if base not in model_set and clean_display_name(latest) not in model_set:
+            result.append(latest)
 
     return sorted(result)
 
