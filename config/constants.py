@@ -38,7 +38,8 @@ class ModelFiltering:
         # Embeddings / retrieval / reranking
         'embed', 'embedding', 'similarity', 'vector', 'retrieval', 'rerank',
         # Code / agents / computer-use / robotics
-        'code', 'codex', 'programming', 'dev', 'developer', 'computer-use', 'robot',
+        'code', 'codex', 'programming', 'dev', 'developer',
+        'computer-use', 'multi-agent', '-agent', 'agent-', 'robot',
         # Domain-specialized vertical / research models (not general writing/translation)
         'health', 'medical', 'clinical', 'biomed', 'math', 'science', 'research',
         # Moderation / safety / guard
@@ -53,7 +54,7 @@ class ModelFiltering:
     PROVIDER_EXCLUSIONS: Dict[str, List[str]] = {
         ModelProvider.OPENAI.value: [
             'davinci-edit', 'curie-edit', 'babbage-edit', 'ada-edit',
-            'o1-pro', 'o3-pro', 'instruct',
+            '-pro', 'instruct',
         ],
         ModelProvider.GOOGLE.value: ['bison', 'gecko', 'otter', 'unicorn'],
         ModelProvider.ANTHROPIC.value: [],

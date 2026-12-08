@@ -8,9 +8,13 @@ from typing import List, Dict
 from config.constants import ModelFiltering
 from utils.logger import debug
 
-# Matches YYYY-MM-DD, 8-digit YYYYMMDD, or 4-digit MMDD date suffixes, optionally followed by -preview etc.
-# e.g. gpt-4o-2024-11-20, claude-sonnet-4-20250514, gpt-3.5-turbo-1106, gpt-4-0125-preview
-_DATE_SUFFIX = re.compile(r'-(\d{4}-\d{2}-\d{2}|\d{8}|\d{4})(?:-[a-z]+)?$')
+# Date token: YYYY-MM-DD, 8-digit YYYYMMDD, or valid 4-digit MMDD (0101–1231)
+_DATE_TOKEN = r'(\d{4}-\d{2}-\d{2}|\d{8}|(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))'
+# Trailing date suffix, optionally followed by -preview / -exp / -beta
+# e.g. gpt-4o-2024-11-20, claude-sonnet-4-20250514, gpt-4-0125-preview, grok-4-0709
+_TRAILING_DATE = re.compile(rf'-{_DATE_TOKEN}(?:-(?:preview|exp|beta))?$')
+# Inline date before a variant suffix, e.g. grok-4.20-0309-non-reasoning -> grok-4.20-non-reasoning
+_INLINE_DATE = re.compile(rf'-{_DATE_TOKEN}(?=-)')
 
 
 def deduplicate_models(model_ids: List[str]) -> List[str]:
@@ -18,18 +22,26 @@ def deduplicate_models(model_ids: List[str]) -> List[str]:
     Keep base/undated models only. Dated snapshots are dropped when a base exists.
     If no base exists for a dated model, keep the latest snapshot as fallback.
     e.g. gpt-4o, gpt-4o-2024-05-13, gpt-4o-2024-11-20 -> gpt-4o
+         grok-4.20-non-reasoning, grok-4.20-0309-non-reasoning -> grok-4.20-non-reasoning
     """
     model_set = set(model_ids)
     dated: Dict[str, list] = {}
     undated: List[str] = []
 
     for model_id in model_ids:
-        m = _DATE_SUFFIX.search(model_id)
+        m = _TRAILING_DATE.search(model_id)
         if m:
             base = model_id[:m.start()]
             dated.setdefault(base, []).append((model_id, m.group(1)))
-        else:
-            undated.append(model_id)
+            continue
+
+        m = _INLINE_DATE.search(model_id)
+        if m:
+            base = model_id[:m.start()] + model_id[m.end():]
+            dated.setdefault(base, []).append((model_id, m.group(1)))
+            continue
+
+        undated.append(model_id)
 
     result = list(undated)
     for base, versions in dated.items():

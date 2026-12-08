@@ -18,6 +18,8 @@ class TestIsTextModel:
         assert is_text_model("gemini-3.5-flash", "google") is True
         assert is_text_model("grok-3", "xai") is True
         assert is_text_model("grok-4-0709", "xai") is True
+        assert is_text_model("grok-4.20-0309-non-reasoning", "xai") is True
+        assert is_text_model("grok-4.20-0309-reasoning", "xai") is True
 
     def test_rejects_non_text_keywords(self):
         # Image / vision / visual generation
@@ -46,12 +48,15 @@ class TestIsTextModel:
         assert is_text_model("gpt-6.2-sol-healthcare", "openai") is False
         assert is_text_model("biomedical-clinical-1", "openai") is False
         assert is_text_model("computer-use-preview", "openai") is False
+        assert is_text_model("grok-4.20-multi-agent-0309", "xai") is False
         assert is_text_model("gpt-5-codex", "openai") is False
 
     def test_rejects_provider_specific_exclusions(self):
         assert is_text_model("o1-pro", "openai") is False
         assert is_text_model("o3-pro", "openai") is False
+        assert is_text_model("gpt-5-pro", "openai") is False
         assert is_text_model("gpt-3.5-turbo-instruct", "openai") is False
+        assert is_text_model("gemini-2.5-pro", "google") is True
         assert is_text_model("gemini-computer-use-preview", "google") is False
         assert is_text_model("text-bison-001", "google") is False
 
@@ -68,6 +73,18 @@ class TestDeduplicateModels:
     def test_handles_mmdd_and_preview_suffixes(self):
         models = ["gpt-4", "gpt-4-0125-preview", "grok-4-0709"]
         assert deduplicate_models(models) == ["gpt-4", "grok-4-0709"]
+
+    def test_deduplicates_inline_dated_variants_separately(self):
+        models = [
+            "grok-4.20-non-reasoning",
+            "grok-4.20-0309-non-reasoning",
+            "grok-4.20-0309-reasoning",
+            "grok-4.20-0415-reasoning",
+        ]
+        assert deduplicate_models(models) == [
+            "grok-4.20-0415-reasoning",
+            "grok-4.20-non-reasoning",
+        ]
 
 
 class TestNaturalSortKey:
