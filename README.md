@@ -39,8 +39,7 @@ airefiner/
 ├── web_main.py                # Flask web server entry point
 ├── requirements.txt           # Runtime dependencies
 ├── requirements-dev.txt       # Development dependencies (pytest, ruff)
-├── pyproject.toml             # Ruff linter configuration
-├── pytest.ini                 # Test configuration
+├── pyproject.toml             # Ruff and pytest configuration
 ├── .env                       # API keys (user-created, not in repo)
 │
 ├── config/                    # Configuration management
@@ -91,9 +90,6 @@ airefiner/
 │   ├── test_provider_callables.py
 │   ├── test_translation_handler.py
 │   └── test_web_app.py
-│
-└── docs/                      # Design notes and plans
-    └── superpowers/           # Specs and implementation plans
 ```
 
 ## Installation
@@ -193,7 +189,7 @@ main.py (AIRefinerApp)
 
 **Request:** UI collects text → `ApplicationManager.process_text()` → `TaskProcessor.execute_task()` → formats prompt with `{user_text}` → invokes model `Callable[[str], str]` through a per-model `CircuitBreaker`.
 
-Each provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id, api_key) -> Callable[[str], str]`. Model keys use the format `"{provider}/{display_name}"` (e.g. `"anthropic/Claude Sonnet 4"`).
+Each provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id) -> Callable[[str], str]`. Model keys use the format `"{provider}/{display_name}"` (e.g. `"anthropic/Claude Sonnet 4"`).
 
 ## Troubleshooting
 

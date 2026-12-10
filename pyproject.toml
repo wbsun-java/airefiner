@@ -1,10 +1,10 @@
 # Tool configuration only — AIRefiner is run from source (python main.py / web_main.py),
-# not installed as a package. Test settings live in pytest.ini.
+# not installed as a package.
 
 [tool.ruff]
 target-version = "py311"
 line-length = 120
-extend-exclude = ["docs", ".worktrees"]
+extend-exclude = [".worktrees"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
@@ -12,3 +12,10 @@ select = ["E", "F", "W", "I"]
 [tool.ruff.lint.per-file-ignores]
 # Prompt templates are prose; wrapping lines would change the prompt text.
 "prompts/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short --strict-markers --strict-config"
+# DeprecationWarnings are deliberately NOT ignored: they are how SDKs announce
+# that an API this project uses is going away.
+filterwarnings = ["ignore::UserWarning:langdetect.*"]

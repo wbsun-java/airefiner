@@ -4,7 +4,7 @@ Main application entry point for AIRefiner.
 
 from dotenv import load_dotenv
 
-from config.config_manager import get_config, load_config
+from config.config_manager import TASKS, load_config
 from config.constants import TaskConfiguration
 from core.app_manager import ApplicationManager
 from ui.console_interface import ConsoleInterface
@@ -43,7 +43,6 @@ class AIRefinerApp(LoggerMixin):
             self.logger.info("AIRefiner application terminated")
 
     def _main_loop(self):
-        tasks = get_config().tasks
         while not self.app_manager.is_exit_requested():
             try:
                 if not self.app_manager.selected_model:
@@ -56,7 +55,7 @@ class AIRefinerApp(LoggerMixin):
                     self.app_manager.selected_model = choice
 
                 if not self.app_manager.selected_task:
-                    task = self.ui.select_task(tasks)
+                    task = self.ui.select_task(TASKS)
                     if task is None:
                         self.app_manager.selected_model = None
                         continue

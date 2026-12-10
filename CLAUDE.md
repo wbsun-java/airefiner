@@ -53,7 +53,7 @@ main.py (AIRefinerApp, CLI)      web_main.py → web/app.py (Flask app factory)
 
 **Provider registry pattern** (`models/model_loader.py`): `_PROVIDER_REGISTRY` maps provider names to `(module_path, class_name)` tuples. Providers are lazily imported via `importlib`. Adding a new provider means adding one entry here and a new `*_provider.py` file.
 
-**Provider contract** (`models/base_model_provider.py`): Every provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id, api_key) -> Callable[[str], str]`. The `create_model_definition()` base method produces the standardized dict (`key`, `model_name`, `provider`) consumed by `initialize_models()`.
+**Provider contract** (`models/base_model_provider.py`): Every provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id) -> Callable[[str], str]`. The `create_model_definition()` base method produces the standardized dict (`key`, `model_name`, `provider`) consumed by `initialize_models()`.
 
 **No model cache** (`models/model_loader.py`): `get_model_definitions()` fetches from all configured providers in parallel every time it is called — once at startup and on each `/api/refresh`. (A former in-memory cache was removed because it never got a hit.)
 

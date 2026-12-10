@@ -14,17 +14,15 @@ from utils.logger import info
 
 
 class XAIModelProvider(BaseModelProvider):
+    provider_name = "xai"
 
-    def __init__(self, api_key: str, provider_name: str = "xai"):
-        super().__init__(api_key, provider_name)
-
-    def _get_client(self, api_key: str = None) -> Client:
+    def _get_client(self) -> Client:
         return self._get_or_create_client(
-            lambda key: Client(api_key=key, timeout=REQUEST_TIMEOUT_SECONDS), api_key
+            lambda key: Client(api_key=key, timeout=REQUEST_TIMEOUT_SECONDS)
         )
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = self._get_client(api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
 
         def call(prompt: str) -> str:
             chat = client.chat.create(model=model_id)
@@ -44,7 +42,7 @@ class XAIModelProvider(BaseModelProvider):
         language_models = client.models.list_language_models()
         model_ids = [
             m.name for m in language_models
-            if m.name.lower().startswith("grok-") and is_text_model(m.name, 'xai')
+            if m.name.lower().startswith("grok-") and is_text_model(m.name, self.provider_name)
         ]
         models = [self.create_model_definition(m) for m in deduplicate_models(model_ids)]
         info(f"Fetched {len(models)} xAI models dynamically")

@@ -12,7 +12,7 @@ try:
 except ImportError:  # pragma: no cover - depends on the local optional dependency
     genai = None
 
-from config.constants import GEMINI_THINKING_LEVEL, REQUEST_TIMEOUT_SECONDS
+from config.constants import DEFAULT_TEMPERATURE, GEMINI_THINKING_LEVEL, REQUEST_TIMEOUT_SECONDS
 from models.base_model_provider import BaseModelProvider
 from models.model_filter import deduplicate_models, is_text_model
 from utils.logger import info, warning
@@ -68,30 +68,27 @@ def _is_retryable_error(exc: Exception) -> bool:
 
 
 class GoogleModelProvider(BaseModelProvider):
+    provider_name = "google"
 
-    def __init__(self, api_key: str, provider_name: str = "google"):
-        super().__init__(api_key, provider_name)
-
-    def _get_client(self, api_key: str = None):
+    def _get_client(self):
         if genai is None:
             raise ImportError("google-genai package is not available")
         # HttpOptions.timeout is in milliseconds; a dict avoids depending on genai.types here.
         return self._get_or_create_client(
             lambda key: genai.Client(
                 api_key=key, http_options={"timeout": REQUEST_TIMEOUT_SECONDS * 1000}
-            ),
-            api_key,
+            )
         )
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = self._get_client(api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         # Plain dict config (accepted by the SDK); mutable so a rejected thinking
         # setting can be dropped for this model.
         config: Dict[str, Any] = {}
         if supports_thinking_level(model_id):
             config["thinking_config"] = {"thinking_level": GEMINI_THINKING_LEVEL}
         else:
-            config["temperature"] = self.default_temperature
+            config["temperature"] = DEFAULT_TEMPERATURE
         config_lock = threading.Lock()
 
         def call(prompt: str) -> str:
@@ -146,7 +143,7 @@ class GoogleModelProvider(BaseModelProvider):
             supported_actions = getattr(model, 'supported_actions', None)
             if (_is_available_model(model_name) and
                     model_name.lower().startswith("gemini-") and
-                    is_text_model(model_name, 'google') and
+                    is_text_model(model_name, self.provider_name) and
                     (supported_actions is None or 'generateContent' in supported_actions)):
                 model_ids.append(model_name)
 

@@ -6,7 +6,6 @@ import threading
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional
 
-from config.constants import DEFAULT_TEMPERATURE
 from models.model_filter import clean_display_name, is_text_model
 from utils.logger import LoggerMixin, error, info, warning
 
@@ -14,28 +13,21 @@ TRUNCATION_NOTICE = "\n\n[Output truncated: model token limit reached]"
 
 
 class BaseModelProvider(ABC, LoggerMixin):
-    """
-    Base class for all model providers.
-    """
+    """Base class for all model providers. Subclasses set ``provider_name``."""
 
-    def __init__(self, api_key: str, provider_name: str):
+    provider_name: str
+
+    def __init__(self, api_key: str):
         self.api_key = api_key
-        self.provider_name = provider_name
-        self.default_temperature = DEFAULT_TEMPERATURE
         self._client: Any = None
-        self._client_api_key: Optional[str] = None
         self._client_lock = threading.Lock()
 
-    def _get_or_create_client(
-        self, factory: Callable[[str], Any], api_key: Optional[str] = None
-    ) -> Any:
-        """Return a cached SDK client for this provider, creating it once per API key."""
-        key = api_key if api_key is not None else self.api_key
-        if self._client is None or self._client_api_key != key:
+    def _get_or_create_client(self, factory: Callable[[str], Any]) -> Any:
+        """Return this provider's SDK client, creating it from the API key on first use."""
+        if self._client is None:
             with self._client_lock:
-                if self._client is None or self._client_api_key != key:
-                    self._client = factory(key)
-                    self._client_api_key = key
+                if self._client is None:
+                    self._client = factory(self.api_key)
         return self._client
 
     def fetch_models(self) -> List[Dict[str, Any]]:
@@ -56,7 +48,7 @@ class BaseModelProvider(ABC, LoggerMixin):
         pass
 
     @abstractmethod
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
         pass
 
     def _mark_truncated(self, text: str, model_id: str) -> str:

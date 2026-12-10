@@ -175,10 +175,8 @@ class TestApplicationManager:
         mock_errors = {'model3': 'Failed'}
         mock_initialize.return_value = (mock_models, mock_errors)
 
-        models, errors = app_manager.initialize()
+        app_manager.initialize()
 
-        assert models == mock_models
-        assert errors == mock_errors
         assert app_manager._models == mock_models
 
     @patch('core.app_manager.model_loader.initialize_models')
@@ -205,7 +203,7 @@ class TestApplicationManager:
         assert app_manager.get_available_models() == ['model1', 'model2', 'model10']
 
     @patch('core.app_manager.model_loader.initialize_models')
-    def test_refresh_models_updates_models_errors_and_resets_breakers(
+    def test_refresh_models_updates_models_and_resets_breakers(
         self, mock_initialize, app_manager
     ):
         app_manager.task_processor.circuit_breakers['old/m'] = Mock()
@@ -218,7 +216,6 @@ class TestApplicationManager:
 
         mock_initialize.assert_called_once()
         assert models == ['openai/gpt-4o']
-        assert app_manager._errors == {'google/gemini': 'init failed'}
         assert app_manager.task_processor.circuit_breakers == {}
 
     @patch('core.app_manager.model_loader.initialize_models')

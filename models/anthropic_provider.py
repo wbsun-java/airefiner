@@ -27,20 +27,17 @@ def _is_effort_rejection(exc: Exception) -> bool:
 
 
 class AnthropicModelProvider(BaseModelProvider):
+    provider_name = "anthropic"
 
-    def __init__(self, api_key: str, provider_name: str = "anthropic"):
-        super().__init__(api_key, provider_name)
-
-    def _get_client(self, api_key: str = None) -> anthropic.Anthropic:
+    def _get_client(self) -> anthropic.Anthropic:
         return self._get_or_create_client(
             lambda key: anthropic.Anthropic(
                 api_key=key, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=MAX_RETRIES
-            ),
-            api_key,
+            )
         )
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = self._get_client(api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         # Claude no longer accepts temperature/top_p/top_k; effort is the control.
         # Mutable: models without effort support (e.g. Haiku 4.5) get it dropped for good.
         optional: Dict[str, Any] = {"output_config": {"effort": ANTHROPIC_EFFORT}}
@@ -89,7 +86,7 @@ class AnthropicModelProvider(BaseModelProvider):
         for model in models_page.data:
             model_id = model.id
             display_name = getattr(model, 'display_name', model_id) or model_id
-            if model_id and model_id.lower().startswith("claude-") and is_text_model(model_id, 'anthropic'):
+            if model_id and model_id.lower().startswith("claude-") and is_text_model(model_id, self.provider_name):
                 model_names[model_id] = display_name
 
         deduped = deduplicate_models(list(model_names.keys()))
@@ -108,5 +105,5 @@ class AnthropicModelProvider(BaseModelProvider):
         return [
             self.create_model_definition(model_id, display_name)
             for model_id, display_name in fallback_models
-            if is_text_model(model_id, 'anthropic')
+            if is_text_model(model_id, self.provider_name)
         ]

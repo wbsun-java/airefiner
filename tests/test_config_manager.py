@@ -10,11 +10,10 @@ import pytest
 from config.config_manager import (
     TASKS,
     APIConfiguration,
-    ApplicationConfiguration,
     get_config,
     load_config,
 )
-from config.constants import ModelProvider
+from config.constants import ModelProvider, TaskConfiguration
 
 
 class TestAPIConfiguration:
@@ -69,35 +68,16 @@ class TestAPIConfiguration:
         errors = config.validate()
         assert any('empty' in e for e in errors)
 
-    def test_get_available_providers(self):
-        config = APIConfiguration(openai_key='sk-test', google_key='test-google')
-        providers = config.get_available_providers()
-        assert set(providers) == {ModelProvider.OPENAI.value, ModelProvider.GOOGLE.value}
 
-
-class TestApplicationConfiguration:
-    """Test cases for ApplicationConfiguration."""
-
-    def test_validate_with_valid_config(self):
-        api_config = APIConfiguration(openai_key='sk-test-key-1234567890')
-        config = ApplicationConfiguration(api_config=api_config)
-        assert len(config.validate()) == 0
-
-    def test_is_valid_true(self):
-        api_config = APIConfiguration(openai_key='sk-test-key-1234567890')
-        config = ApplicationConfiguration(api_config=api_config)
-        assert config.is_valid() is True
-
-    def test_is_valid_false(self):
-        api_config = APIConfiguration()
-        config = ApplicationConfiguration(api_config=api_config)
-        assert config.is_valid() is False
-
-    def test_tasks_property(self):
-        api_config = APIConfiguration(openai_key='sk-test-key-1234567890')
-        config = ApplicationConfiguration(api_config=api_config)
-        assert config.tasks == TASKS
-        assert len(config.tasks) == 3
+class TestTasks:
+    def test_tasks_cover_every_task_configuration_id(self):
+        task_ids = {t["id"] for t in TASKS.values()}
+        assert task_ids == {
+            TaskConfiguration.REFINE,
+            TaskConfiguration.REFINE_PRESENTATION,
+            TaskConfiguration.AUTO_TRANSLATE,
+        }
+        assert list(TASKS) == ["1", "2", "3"]
 
 
 class TestLoadConfig:
@@ -106,8 +86,8 @@ class TestLoadConfig:
     def test_load_config_success(self):
         with patch.dict(os.environ, {'OPENAI_API_KEY': 'sk-test-openai-key-1234567890'}):
             config = load_config()
-            assert config.api_config.openai_key == 'sk-test-openai-key-1234567890'
-            assert config.is_valid()
+            assert config.openai_key == 'sk-test-openai-key-1234567890'
+            assert config.validate() == []
 
     def test_load_config_validation_error(self):
         with patch.dict(os.environ, {}, clear=True):

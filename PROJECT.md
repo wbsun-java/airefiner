@@ -63,7 +63,7 @@ AIRefiner follows a layered architecture where presentation (CLI and Web) is dec
 2. `config.config_manager.load_config()` reads and validates API keys (at least one valid key required).
 3. `ApplicationManager.initialize()` calls `models.model_loader.initialize_models()`.
 4. `get_model_definitions()` lazily imports registered providers and fetches available models concurrently via `ThreadPoolExecutor`. There is no model cache: discovery runs once at startup (about 2 s, mostly the providers' list calls) and again on each explicit refresh.
-5. Each discovered model definition is converted into a plain `Callable[[str], str]` via `provider.build_callable(model_id, api_key)` and stored in `ApplicationManager._models` under the key `"{provider}/{display_name}"`.
+5. Each discovered model definition is converted into a plain `Callable[[str], str]` via `provider.build_callable(model_id)` and stored in `ApplicationManager._models` under the key `"{provider}/{display_name}"`.
 6. Control enters either `AIRefinerApp._main_loop()` (CLI) or Flask request serving (Web).
 
 ### Request Execution Flow
@@ -87,8 +87,7 @@ airefiner/
 ├── web_main.py                     # Flask web server entry point (--host, --port, --debug)
 ├── requirements.txt                # Runtime dependencies (official SDKs, dotenv, langdetect, flask)
 ├── requirements-dev.txt            # requirements.txt + pytest + ruff
-├── pytest.ini                      # Pytest discovery, output flags, markers (DeprecationWarnings are shown)
-├── pyproject.toml                  # Tool config only (ruff); the app runs from source, not installed
+├── pyproject.toml                  # Tool config only (ruff, pytest; DeprecationWarnings are shown); the app runs from source, not installed
 ├── .github/workflows/tests.yml     # CI: ruff, pytest, node --check on push/PR
 ├── README.md                       # Quick-start user documentation
 ├── PROJECT.md                      # This project overview and architecture guide
@@ -98,7 +97,7 @@ airefiner/
 │
 ├── config/                         # Configuration and shared constants
 │   ├── constants.py                # Enums, provider labels, timeout/retry/temp/reasoning defaults, filter rules, task IDs, UI prefixes
-│   └── config_manager.py           # TASKS menu map, APIConfiguration, ApplicationConfiguration, validation
+│   └── config_manager.py           # TASKS menu map, APIConfiguration, validation
 │
 ├── core/                           # UI-agnostic business logic
 │   └── app_manager.py              # ApplicationManager (state/lifecycle) and TaskProcessor (execution)
@@ -121,7 +120,7 @@ airefiner/
 │
 ├── utils/                          # Cross-cutting helpers
 │   ├── error_handler.py            # Custom exception hierarchy, ErrorHandler, CircuitBreaker
-│   ├── translation_handler.py      # Language detection, confidence scoring, translation routing
+│   ├── translation_handler.py      # Language detection and translation routing
 │   ├── input_helpers.py            # Multi-line console input terminated by "done!!!" or EOF
 │   └── logger.py                   # Colored console logger with Windows emoji-to-ASCII fallback
 │
@@ -134,11 +133,11 @@ airefiner/
 │       ├── style.css               # UI styling (including shared [hidden] visibility rules)
 │       └── logo.jpg                # Brand logo asset
 │
-├── tests/                          # Offline pytest unit test suite (170 tests)
+├── tests/                          # Offline pytest unit test suite (164 tests)
 │   ├── conftest.py                 # Shared fixtures and test helpers
 │   ├── test_app_manager.py         # ApplicationManager & TaskProcessor tests (30 tests)
-│   ├── test_base_model_provider.py # BaseModelProvider, display names & client caching (9 tests)
-│   ├── test_config_manager.py      # API key loading & validation tests (16 tests)
+│   ├── test_base_model_provider.py # BaseModelProvider, display names & client caching (8 tests)
+│   ├── test_config_manager.py      # API key loading, validation & TASKS sync tests (12 tests)
 │   ├── test_console_flow.py        # CLI provider labels & post-result menu flow (6 tests)
 │   ├── test_error_handler.py       # ErrorHandler, is_transient_error & CircuitBreaker tests (29 tests)
 │   ├── test_google_provider.py     # Offline Google provider discovery & lifecycle tests (5 tests)
@@ -146,13 +145,8 @@ airefiner/
 │   ├── test_model_loader.py        # Lazy provider loading, re-fetch, and init tests (3 tests)
 │   ├── test_prompts.py             # Prompt templates format safely and fence user input (5 tests)
 │   ├── test_provider_callables.py  # Tuning params, SDK signatures, truncation & thread safety (28 tests)
-│   ├── test_translation_handler.py # Language detection, CJK-ratio routing & determinism (11 tests)
+│   ├── test_translation_handler.py # Language detection, CJK-ratio routing & determinism (10 tests)
 │   └── test_web_app.py             # Flask routes, JSON errors, labels, startup retry, UTF-8, host safety (15 tests)
-│
-└── docs/                           # Historical design specs and implementation plans
-    └── superpowers/
-        ├── plans/                  # Optimization and LangChain-removal plans
-        └── specs/                  # LangChain-removal design spec
 ```
 
 ---
@@ -164,12 +158,12 @@ airefiner/
 - **`config/constants.py`** defines all canonical constants:
   - `ModelProvider` enum: `openai`, `anthropic`, `google`, `xai`.
   - `PROVIDER_LABELS` + `provider_label(name)`: the single source of display labels (`OpenAI`, `Anthropic`, `Google`, `xAI`), used by the CLI menu and sent to the web UI via `/api/status`.
-  - `TaskConfiguration`: `REFINE = "refine"`, `REFINE_PRESENTATION = "refine_presentation"`, `TRANSLATE_EN_TO_ZH = "en_to_zh"`, `TRANSLATE_ZH_TO_EN = "zh_to_en"`, `AUTO_TRANSLATE = "auto_translate"`.
+  - `TaskConfiguration`: `REFINE = "refine"`, `REFINE_PRESENTATION = "refine_presentation"`, `AUTO_TRANSLATE = "auto_translate"`.
   - Runtime defaults: `DEFAULT_TEMPERATURE = 0.7`, `ANTHROPIC_MAX_TOKENS = 16000`, `ANTHROPIC_EFFORT = "low"`, `REQUEST_TIMEOUT_SECONDS = 600` (long thinking/reasoning generations can take minutes), `MAX_RETRIES = 0` (applied to every provider SDK client; SDKs would also retry timeouts, doubling a 10-minute wait), `OPENAI_REASONING_EFFORT = "low"`, `GEMINI_THINKING_LEVEL = "LOW"`, `MULTILINE_TERMINATOR = "done!!!"`.
   - `ModelFiltering`:
     - `NON_TEXT_KEYWORDS` — global **whole-word** blocklist grouped by category: image/vision, video/omni, audio/speech/realtime/live, embeddings/retrieval, code/agents (`code`, `codex`, `computer-use`, `multi-agent`, `agent`, `robot`), domain verticals (`medical`, `math`, `research`, …), moderation/guard, legacy/fine-tune/`edit`/`search`, and non-EN/ZH regional models.
     - `PROVIDER_EXCLUSIONS` — per-provider keywords, matched the same way. OpenAI excludes legacy `*-edit` models, `instruct`, and **every `pro` variant** (`o1-pro`, `o3-pro`, `gpt-5-pro`, …, which are not served by Chat Completions); Google excludes PaLM-era `bison`/`gecko`/`otter`/`unicorn`.
-  - `LanguageSupport`: Unicode Chinese character range (`0x4e00`–`0x9fff`), common English words, confidence-scoring constants, and `CJK_RATIO_THRESHOLD = 0.5`.
+  - `LanguageSupport`: Unicode Chinese character range (`0x4e00`–`0x9fff`), and `CJK_RATIO_THRESHOLD = 0.5`.
   - `UIConfig`: CLI separators and status emoji prefixes.
 - **`config/config_manager.py`**:
   - Defines `TASKS`, mapping keys `"1"`, `"2"`, `"3"` to task IDs and display names (shared by both CLI menus and Web UI task cards).
@@ -181,7 +175,7 @@ airefiner/
 All providers inherit from `BaseModelProvider` (`models/base_model_provider.py`) and implement:
 - `_do_fetch_models()` — fetches and filters live model IDs (wrapped by `fetch_models()`, which catches failures and returns `get_fallback_models()`).
 - `get_fallback_models()` — returns curated fallback definitions when discovery fails or an API key is absent.
-- `build_callable(model_id, api_key) -> Callable[[str], str]` — returns a closure executing a prompt string and returning plain text.
+- `build_callable(model_id) -> Callable[[str], str]` — returns a closure executing a prompt string and returning plain text.
 
 Model definitions follow the uniform structure:
 ```python
@@ -296,20 +290,20 @@ python3 web_main.py --host 0.0.0.0
 
 ## 6. Testing & Verification
 
-The project uses `pytest` (configured in `pytest.ini`) for an entirely **offline** unit test suite (no live API calls required).
+The project uses `pytest` (configured in `pyproject.toml`) for an entirely **offline** unit test suite (no live API calls required).
 
-### Test Suite Breakdown (170 Tests)
+### Test Suite Breakdown (164 Tests)
 
 | Test File | Tests | Focus |
 | --- | --- | --- |
 | `tests/test_app_manager.py` | 30 | `ApplicationManager` state transitions, `refresh_models()` (incl. keeping models on an empty refresh), natural sorting, billing errors, and `TaskProcessor` execution |
 | `tests/test_error_handler.py` | 29 | Custom exceptions, rate-limit/quota/404 messaging, `is_transient_error()` (HTTP + gRPC), and the `CircuitBreaker` state machine incl. failure predicate, single half-open probe, and `BaseException` safety |
 | `tests/test_provider_callables.py` | 28 | Sent kwargs bound to the real Anthropic/OpenAI SDK signatures, Anthropic `effort` / OpenAI temperature & `reasoning_effort` / Gemini `thinking_level` drop-on-400 + thread safety, empty-response guards, and truncation notices across all 4 providers |
-| `tests/test_config_manager.py` | 16 | Environment variable loading, API key validation rules, and `get_config()` lifecycle |
+| `tests/test_config_manager.py` | 12 | Environment variable loading, API key validation rules, `TASKS` ↔ `TaskConfiguration` sync, and `get_config()` lifecycle |
 | `tests/test_web_app.py` | 15 | Flask routes, validation (incl. non-dict/non-string payloads), JSON errors for `/api/*` 404/405/413 (HTML kept elsewhere), provider labels, CLI state isolation, startup retry via `/api/refresh` (with `.env` reload), UTF-8 JSON, and `web_main` host safety |
 | `tests/test_model_filter.py` | 13 | Whole-word keyword/provider filtering (agents, `pro`, false-positive and prefix cases), trailing/inline-date deduplication, `clean_display_name()`, and natural sort key |
-| `tests/test_translation_handler.py` | 11 | EN ↔ ZH detection, CJK-ratio routing for mixed text (excluding Japanese/Korean/non-Latin false positives), deterministic detection, unsupported/empty fallback to refine, and confidence bounds |
-| `tests/test_base_model_provider.py` | 9 | `BaseModelProvider` fallback behavior, model definitions (incl. date-stripped display names), and cached SDK client reuse |
+| `tests/test_translation_handler.py` | 10 | EN ↔ ZH detection, CJK-ratio routing for mixed text (excluding Japanese/Korean/non-Latin false positives), deterministic detection, and unsupported/empty fallback to refine |
+| `tests/test_base_model_provider.py` | 8 | `BaseModelProvider` fallback behavior, model definitions (incl. date-stripped display names), and cached SDK client reuse |
 | `tests/test_console_flow.py` | 6 | CLI provider labels, post-result menu mapping, "improve" reusing the previous result, and cancelled input reset |
 | `tests/test_prompts.py` | 5 | All templates format with braces in input and fence it in `<text>` |
 | `tests/test_google_provider.py` | 5 | Offline Google discovery, retired Gemini filtering, client reuse, auth error fast-fail, and empty-response guard |
@@ -344,7 +338,7 @@ CI (`.github/workflows/tests.yml`) runs the same three checks (ruff, pytest, `no
 
 1. Add the provider enum value to `ModelProvider`, its display label to `PROVIDER_LABELS`, and any provider-specific exclusions to `ModelFiltering.PROVIDER_EXCLUSIONS` in `config/constants.py`.
 2. Add its API key field and env var lookup to `APIConfiguration` in `config/config_manager.py`.
-3. Create `models/<provider>_provider.py` subclassing `BaseModelProvider` and implementing `_do_fetch_models()`, `get_fallback_models()`, and `build_callable()`.
+3. Create `models/<provider>_provider.py` subclassing `BaseModelProvider`, setting the `provider_name` class attribute, and implementing `_do_fetch_models()`, `get_fallback_models()`, and `build_callable()`.
 4. Register the `(module_path, class_name)` entry in `_PROVIDER_REGISTRY` in `models/model_loader.py`.
 5. Add offline unit tests under `tests/`.
 

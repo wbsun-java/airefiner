@@ -4,7 +4,7 @@
 AIRefiner is a text-processing tool for business communication workflows with both console and web interfaces. It refines informal writing, reshapes content into presentation-ready material, and performs English/Chinese translation using OpenAI, Google Gemini, Anthropic Claude, and xAI Grok behind a shared application layer.
 
 ## Current Status
-The project has two supported entry points: `main.py` for the CLI and `web_main.py` for the Flask web interface. Both use `ApplicationManager`, `TaskProcessor`, the same prompts, and native provider SDK adapters. The offline unit suite currently contains 170 tests.
+The project has two supported entry points: `main.py` for the CLI and `web_main.py` for the Flask web interface. Both use `ApplicationManager`, `TaskProcessor`, the same prompts, and native provider SDK adapters. The offline unit suite runs with `python3 -m pytest tests/`.
 
 Recent behavior that must be preserved:
 
@@ -13,7 +13,7 @@ Recent behavior that must be preserved:
 - Web element visibility is controlled with the native `hidden` attribute and the shared `[hidden]` CSS rule. Do not mix it with inline `style.display`, which can leave successful output hidden after an earlier error.
 
 ## Project Structure & Module Organization
-`main.py` is the CLI entry point and `web_main.py` starts the Flask app factory in `web/app.py`. Keep console interaction in `ui/`, web presentation in `web/templates/` and `web/static/`, business flow in `core/`, provider loading and filtering in `models/`, configuration in `config/`, prompt templates in `prompts/`, and shared helpers in `utils/`. Put tests in `tests/` and longer-form design notes in `docs/`.
+`main.py` is the CLI entry point and `web_main.py` starts the Flask app factory in `web/app.py`. Keep console interaction in `ui/`, web presentation in `web/templates/` and `web/static/`, business flow in `core/`, provider loading and filtering in `models/`, configuration in `config/`, prompt templates in `prompts/`, and shared helpers in `utils/`. Put tests in `tests/`.
 
 ```text
 .
@@ -26,8 +26,7 @@ Recent behavior that must be preserved:
 ├── ui/              # Console interaction layer
 ├── utils/           # Logging, errors, helpers, translation support
 ├── tests/           # Pytest unit tests
-├── web/             # Flask routes, HTML templates, CSS, and vanilla JS
-└── docs/            # Additional design and workflow notes
+└── web/             # Flask routes, HTML templates, CSS, and vanilla JS
 ```
 
 Follow the existing layer boundaries: UI should not hold business logic, and provider-specific behavior belongs in `models/*_provider.py`. Web requests call `manager.task_processor.execute_task(...)` directly using request-derived task IDs; do not mutate `manager.selected_model` or `manager.selected_task`, which are CLI session state.
@@ -52,7 +51,7 @@ Use 4-space indentation and keep modules focused. Match the current Python style
 Ruff linting is configured in `pyproject.toml` (`E`, `F`, `W`, `I`, line length 120) and enforced in CI alongside pytest and `node --check`.
 
 ## Testing Guidelines
-Testing uses `pytest` with discovery configured in `pytest.ini`. Name files `test_*.py`, classes `Test*`, and functions `test_*`. Default to unit tests; mark slower or live-provider coverage with existing markers such as `integration`, `slow`, and `api`. Add or update tests alongside behavior changes, especially around `ApplicationManager`, provider loading, and error-handling paths.
+Testing uses `pytest`, configured in `pyproject.toml`. Name files `test_*.py`, classes `Test*`, and functions `test_*`. Keep the suite offline: no live provider calls. Add or update tests alongside behavior changes, especially around `ApplicationManager`, provider loading, and error-handling paths.
 
 `tests/test_google_provider.py` is deliberately offline and patches the guarded `google.genai` import with a fake client. Keep provider discovery tests isolated from live APIs.
 

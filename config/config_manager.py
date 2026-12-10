@@ -59,37 +59,16 @@ class APIConfiguration:
 
         return errors
 
-    def get_available_providers(self) -> List[str]:
-        return list(self.get_api_keys().keys())
-
-
-@dataclass
-class ApplicationConfiguration:
-    """Main application configuration."""
-
-    api_config: APIConfiguration
-
-    @property
-    def tasks(self) -> Dict[str, Dict[str, Any]]:
-        return TASKS
-
-    def validate(self) -> List[str]:
-        return self.api_config.validate()
-
-    def is_valid(self) -> bool:
-        return len(self.validate()) == 0
-
 
 # Module-level config state
-_config: Optional[ApplicationConfiguration] = None
+_config: Optional[APIConfiguration] = None
 
 
-def load_config() -> ApplicationConfiguration:
+def load_config() -> APIConfiguration:
     global _config
     info("Loading application configuration...")
 
-    api_config = APIConfiguration.from_environment()
-    config = ApplicationConfiguration(api_config=api_config)
+    config = APIConfiguration.from_environment()
 
     errors = config.validate()
     if errors:
@@ -100,13 +79,12 @@ def load_config() -> ApplicationConfiguration:
     _config = config
     info("Configuration loaded and validated successfully")
 
-    available_providers = config.api_config.get_available_providers()
-    info(f"Available API providers: {', '.join(available_providers)}")
+    info(f"Available API providers: {', '.join(config.get_api_keys())}")
 
     return config
 
 
-def get_config() -> ApplicationConfiguration:
+def get_config() -> APIConfiguration:
     if _config is None:
         raise RuntimeError("Configuration not loaded. Call load_config() first.")
     return _config

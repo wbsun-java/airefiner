@@ -9,7 +9,7 @@ from models import model_loader
 
 
 def _fake_config(api_keys):
-    return SimpleNamespace(api_config=SimpleNamespace(get_api_keys=lambda: api_keys))
+    return SimpleNamespace(get_api_keys=lambda: api_keys)
 
 
 class TestModelLoader:
@@ -47,7 +47,6 @@ class TestModelLoader:
     def test_initialize_models_builds_callables_and_records_errors(self):
         ok_callable = Mock(return_value="ok")
         provider = Mock()
-        provider.api_key = "sk-test-1234567890"
         provider.build_callable.side_effect = [ok_callable, RuntimeError("boom")]
 
         defs = {

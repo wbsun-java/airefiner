@@ -41,9 +41,9 @@ class ConsoleInterface(LoggerMixin):
     def display_warning(self, message: str):
         self.display_status(message, "warning")
 
-    def display_result(self, result: str, title: str = "Result"):
+    def display_result(self, result: str):
         print(f"\n{UIConfig.MENU_SEPARATOR}")
-        print(f"--- {title} ---")
+        print("--- Result ---")
         print(UIConfig.MENU_SEPARATOR)
         print(result)
         print(UIConfig.MENU_SEPARATOR)

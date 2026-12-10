@@ -31,8 +31,7 @@ def get_model_definitions() -> Dict[str, List[Dict[str, Any]]]:
     Falls back to predefined models when an API discovery call fails.
     Called once at startup and again on each explicit refresh.
     """
-    config = get_config()
-    api_keys = config.api_config.get_api_keys()
+    api_keys = get_config().get_api_keys()
 
     configured_providers = [name for name in _PROVIDER_REGISTRY if api_keys.get(name)]
     for name in _PROVIDER_REGISTRY:
@@ -81,17 +80,12 @@ def initialize_models() -> Tuple[Dict[str, Any], Dict[str, str]]:
         if not model_list:
             continue
 
-        # Only providers with a configured key reach here (see get_model_definitions()).
-        api_key = model_list[0]["provider"].api_key
-
         info(f"\n-- Initializing {provider_name.capitalize()} models --")
         for md in model_list:
             model_key = md["key"]
             provider = md["provider"]
             try:
-                initialized_models[model_key] = provider.build_callable(
-                    md["model_name"], api_key
-                )
+                initialized_models[model_key] = provider.build_callable(md["model_name"])
                 info(f"✅ Initialized {model_key}")
             except Exception as e:
                 err = f"Failed to initialize {model_key}: {e}"

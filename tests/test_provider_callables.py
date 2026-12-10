@@ -18,7 +18,7 @@ from openai.resources.chat.completions import Completions as OpenAICompletions
 from models.anthropic_provider import AnthropicModelProvider
 from models.base_model_provider import TRUNCATION_NOTICE
 from models.google_provider import GoogleModelProvider
-from models.openai_provider import OpenAIModelProvider, supports_temperature
+from models.openai_provider import OpenAIModelProvider, is_reasoning_model
 from models.xai_provider import XAIModelProvider
 
 
@@ -30,7 +30,7 @@ def _completion(content="refined", finish_reason="stop"):
 
 def _openai_call(model_id, client):
     with patch("models.openai_provider.OpenAI", return_value=client):
-        return OpenAIModelProvider("test-key").build_callable(model_id, "test-key")
+        return OpenAIModelProvider("test-key").build_callable(model_id)
 
 
 def _bad_request(message):
@@ -55,7 +55,7 @@ def _anthropic_message(text="refined", stop_reason="end_turn"):
 
 def _anthropic_call(model_id, client):
     with patch("models.anthropic_provider.anthropic.Anthropic", return_value=client):
-        return AnthropicModelProvider("test-key").build_callable(model_id, "test-key")
+        return AnthropicModelProvider("test-key").build_callable(model_id)
 
 
 def _assert_binds(sdk_method, kwargs):
@@ -122,14 +122,14 @@ class TestAnthropicEffort:
 
 
 class TestOpenAITemperature:
-    def test_supports_temperature_by_family(self):
-        assert supports_temperature("gpt-4.1") is True
-        assert supports_temperature("gpt-4o-mini") is True
-        assert supports_temperature("o3") is False
-        assert supports_temperature("o4-mini") is False
-        assert supports_temperature("gpt-5-mini") is False
-        assert supports_temperature("gpt-6.2-sol") is False
-        assert supports_temperature("gpt-10") is False
+    def test_reasoning_model_detection_by_family(self):
+        assert is_reasoning_model("gpt-4.1") is False
+        assert is_reasoning_model("gpt-4o-mini") is False
+        assert is_reasoning_model("o3") is True
+        assert is_reasoning_model("o4-mini") is True
+        assert is_reasoning_model("gpt-5-mini") is True
+        assert is_reasoning_model("gpt-6.2-sol") is True
+        assert is_reasoning_model("gpt-10") is True
 
     def test_reasoning_models_omit_temperature(self):
         client = Mock()
@@ -201,7 +201,7 @@ class _GoogleClientError(Exception):
 def _google_call(model_id, client):
     fake_genai = SimpleNamespace(Client=Mock(return_value=client))
     with patch("models.google_provider.genai", fake_genai):
-        return GoogleModelProvider("test-key").build_callable(model_id, "test-key")
+        return GoogleModelProvider("test-key").build_callable(model_id)
 
 
 class TestGeminiThinkingLevel:
@@ -272,7 +272,7 @@ class TestTruncationNotice:
         client = Mock()
         client.chat.create.return_value = chat
         with patch("models.xai_provider.Client", return_value=client):
-            call = XAIModelProvider("test-key").build_callable("grok-4.7", "test-key")
+            call = XAIModelProvider("test-key").build_callable("grok-4.7")
         assert call("hi") == "partial" + TRUNCATION_NOTICE
 
 
@@ -293,7 +293,7 @@ class TestEmptyResponsesAndThreadSafety:
         xai_client = Mock()
         xai_client.chat.create.return_value = xai_chat
         with patch("models.xai_provider.Client", return_value=xai_client):
-            xai_call = XAIModelProvider("test-key").build_callable("grok-4.7", "test-key")
+            xai_call = XAIModelProvider("test-key").build_callable("grok-4.7")
         with pytest.raises(RuntimeError, match="empty response"):
             xai_call("hi")
 

@@ -9,7 +9,12 @@ from typing import Any, Callable, Dict, List
 import openai
 from openai import OpenAI
 
-from config.constants import MAX_RETRIES, OPENAI_REASONING_EFFORT, REQUEST_TIMEOUT_SECONDS
+from config.constants import (
+    DEFAULT_TEMPERATURE,
+    MAX_RETRIES,
+    OPENAI_REASONING_EFFORT,
+    REQUEST_TIMEOUT_SECONDS,
+)
 from models.base_model_provider import BaseModelProvider
 from models.model_filter import deduplicate_models, is_text_model
 from utils.logger import info, warning
@@ -27,11 +32,6 @@ def is_reasoning_model(model_id: str) -> bool:
     return bool(_REASONING_FAMILY.match(model_id))
 
 
-def supports_temperature(model_id: str) -> bool:
-    """Return whether a custom temperature should be sent for this OpenAI model."""
-    return not is_reasoning_model(model_id)
-
-
 def _rejected_param(exc: Exception, params) -> str:
     """Name of the optional parameter a 400 error complains about, or ''."""
     if not isinstance(exc, openai.BadRequestError):
@@ -41,26 +41,23 @@ def _rejected_param(exc: Exception, params) -> str:
 
 
 class OpenAIModelProvider(BaseModelProvider):
+    provider_name = "openai"
 
-    def __init__(self, api_key: str, provider_name: str = "openai"):
-        super().__init__(api_key, provider_name)
-
-    def _get_client(self, api_key: str = None) -> OpenAI:
+    def _get_client(self) -> OpenAI:
         return self._get_or_create_client(
             lambda key: OpenAI(
                 api_key=key, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=MAX_RETRIES
-            ),
-            api_key,
+            )
         )
 
-    def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
-        client = self._get_client(api_key)
+    def build_callable(self, model_id: str) -> Callable[[str], str]:
+        client = self._get_client()
         # Optional tuning params for this model. Mutable: if the API rejects one
         # (model families the patterns do not know yet), it is dropped for good.
         optional: Dict[str, Any] = (
             {"reasoning_effort": OPENAI_REASONING_EFFORT}
             if is_reasoning_model(model_id)
-            else {"temperature": self.default_temperature}
+            else {"temperature": DEFAULT_TEMPERATURE}
         )
         optional_lock = threading.Lock()
 
@@ -101,7 +98,7 @@ class OpenAIModelProvider(BaseModelProvider):
         models = client.models.list()
         model_ids = [
             m.id for m in models.data
-            if _OPENAI_TEXT_FAMILY.match(m.id) and is_text_model(m.id, 'openai')
+            if _OPENAI_TEXT_FAMILY.match(m.id) and is_text_model(m.id, self.provider_name)
         ]
         chat_models = [self.create_model_definition(m) for m in deduplicate_models(model_ids)]
         info(f"Fetched {len(chat_models)} OpenAI chat models dynamically")

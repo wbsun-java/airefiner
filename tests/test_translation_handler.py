@@ -30,17 +30,8 @@ class TestTranslationHandler:
 
     def test_empty_text_returns_unknown_and_falls_back(self):
         handler = TranslationHandler()
-        lang, confidence = handler.detect_language("   ")
-        assert lang == "unknown"
-        assert confidence == 0.0
+        assert handler.detect_language("   ") == "unknown"
         assert handler.get_translation_prompt("   ") == REFINE_TEXT_PROMPT
-
-    def test_confidence_stays_bounded(self):
-        handler = TranslationHandler()
-        score = handler._calculate_confidence(
-            "the and to of a in is it you that " * 20, "en"
-        )
-        assert 0.7 <= score <= 1.0
 
     def test_mixed_chinese_with_english_terms_routes_zh_to_en(self):
         handler = TranslationHandler()
@@ -61,7 +52,7 @@ class TestTranslationHandler:
 
     def test_real_detection_is_deterministic(self):
         handler = TranslationHandler()
-        results = {handler.detect_language("ok sure thanks")[0] for _ in range(10)}
+        results = {handler.detect_language("ok sure thanks") for _ in range(10)}
         assert len(results) == 1
 
     def test_japanese_with_kanji_does_not_route_as_chinese(self):

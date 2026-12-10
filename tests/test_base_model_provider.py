@@ -11,19 +11,21 @@ from models.base_model_provider import BaseModelProvider
 class ConcreteProvider(BaseModelProvider):
     """Minimal concrete provider for testing the base class."""
 
+    provider_name = "testprovider"
+
     def _do_fetch_models(self):
         return [{"key": "p/m", "model_name": "m", "provider": self}]
 
     def get_fallback_models(self):
         return [{"key": "p/fallback", "model_name": "fallback", "provider": self}]
 
-    def build_callable(self, model_id, api_key):
+    def build_callable(self, model_id):
         return lambda prompt: "response"
 
 
 @pytest.fixture
 def provider():
-    return ConcreteProvider(api_key="test-key", provider_name="testprovider")
+    return ConcreteProvider(api_key="test-key")
 
 
 class TestFetchModelsTemplate:
@@ -74,7 +76,7 @@ class TestBuildFallbackList:
 
 
 class TestClientCaching:
-    def test_reuses_client_for_same_api_key(self, provider):
+    def test_creates_client_once_from_api_key(self, provider):
         created = []
 
         def factory(key):
@@ -88,13 +90,6 @@ class TestClientCaching:
         assert first is second
         assert len(created) == 1
         assert created[0][0] == "test-key"
-
-    def test_recreates_client_when_api_key_changes(self, provider):
-        first = provider._get_or_create_client(lambda k: ("client", k), "key-1")
-        second = provider._get_or_create_client(lambda k: ("client", k), "key-2")
-
-        assert first == ("client", "key-1")
-        assert second == ("client", "key-2")
 
 
 class TestCreateModelDefinition:

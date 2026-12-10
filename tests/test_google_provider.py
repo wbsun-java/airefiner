@@ -95,7 +95,7 @@ class TestGoogleModelDiscovery:
             provider = GoogleModelProvider("test-key")
             models = provider._do_fetch_models()
             for md in models:
-                provider.build_callable(md["model_name"], "test-key")
+                provider.build_callable(md["model_name"])
 
         assert fake_genai.Client.call_count == 1
 
@@ -122,6 +122,6 @@ class TestGoogleModelDiscovery:
         fake_genai = SimpleNamespace(Client=Mock(return_value=client), types=fake_types)
 
         with patch("models.google_provider.genai", fake_genai):
-            call = GoogleModelProvider("test-key").build_callable("gemini-2.5-flash", "test-key")
+            call = GoogleModelProvider("test-key").build_callable("gemini-2.5-flash")
             with pytest.raises(RuntimeError, match="empty response"):
                 call("hello")

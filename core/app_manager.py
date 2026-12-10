@@ -3,7 +3,7 @@ Application manager for AIRefiner - separates business logic from UI logic.
 """
 
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from config.constants import TaskConfiguration
 from models import model_loader
@@ -91,7 +91,6 @@ class ApplicationManager(LoggerMixin):
         self.last_result_is_error: bool = False
         self._exit_requested: bool = False
         self._models: Dict[str, Any] = {}
-        self._errors: Dict[str, str] = {}
         self._models_lock = threading.Lock()
 
         self.task_processor = TaskProcessor(self._get_model)
@@ -100,7 +99,7 @@ class ApplicationManager(LoggerMixin):
         with self._models_lock:
             return self._models.get(model_key)
 
-    def initialize(self) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    def initialize(self) -> None:
         self.logger.info("Attempting to initialize AI models...")
         try:
             models, errors = model_loader.initialize_models()
@@ -116,10 +115,8 @@ class ApplicationManager(LoggerMixin):
 
             with self._models_lock:
                 self._models = models
-                self._errors = errors
 
             self.logger.info(f"Successfully initialized {len(models)} models")
-            return models, errors
 
         except ModelInitializationError:
             raise
@@ -135,14 +132,13 @@ class ApplicationManager(LoggerMixin):
         If the refresh yields no models (e.g. network outage), the current models are
         kept and ModelInitializationError is raised.
         """
-        new_models, new_errors = model_loader.initialize_models()
+        new_models, _ = model_loader.initialize_models()
         if not new_models:
             raise ModelInitializationError(
                 "Refresh returned no models; keeping the previous model list.", "refresh"
             )
         with self._models_lock:
             self._models = new_models
-            self._errors = new_errors
         self.task_processor.reset_circuit_breakers()
         return self.get_available_models()
 
@@ -165,18 +161,13 @@ class ApplicationManager(LoggerMixin):
             self.last_result_is_error = False
             return result
 
-        except ProcessingError as e:
-            error_msg = handle_error(e, "Text processing")
-            self.last_result = None
-            self.last_result_task_id = None
-            self.last_result_is_error = True
-            return f"Error: {error_msg}"
         except Exception as e:
             error_msg = handle_error(e, "Text processing")
             self.last_result = None
             self.last_result_task_id = None
             self.last_result_is_error = True
-            return f"Unexpected error: {error_msg}"
+            prefix = "Error" if isinstance(e, ProcessingError) else "Unexpected error"
+            return f"{prefix}: {error_msg}"
 
     def should_refine_further(self) -> bool:
         return (self.selected_task is not None and

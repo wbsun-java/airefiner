@@ -93,8 +93,6 @@ class TaskConfiguration:
     """Task configuration constants."""
     REFINE = "refine"
     REFINE_PRESENTATION = "refine_presentation"
-    TRANSLATE_EN_TO_ZH = "en_to_zh"
-    TRANSLATE_ZH_TO_EN = "zh_to_en"
     AUTO_TRANSLATE = "auto_translate"
 
 
@@ -102,16 +100,6 @@ class LanguageSupport:
     """Language support configuration."""
 
     CHINESE_UNICODE_RANGE = (0x4e00, 0x9fff)
-
-    COMMON_ENGLISH_WORDS = [
-        'the', 'and', 'to', 'of', 'a', 'in', 'is', 'it', 'you', 'that'
-    ]
-
-    # Language detection tuning
-    BASE_CONFIDENCE = 0.7
-    MAX_LENGTH_BONUS = 0.2
-    MAX_PATTERN_BONUS = 0.1
-    LENGTH_DIVISOR = 100
 
     # Share of Chinese content (see TranslationHandler._cjk_ratio) at which text is
     # treated as Chinese without consulting langdetect.
