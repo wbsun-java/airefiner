@@ -7,10 +7,9 @@ from typing import Any, Dict, List, Optional
 from config.constants import UIConfig, provider_label
 from models.model_filter import natural_sort_key
 from utils import input_helpers
-from utils.logger import LoggerMixin
 
 
-class ConsoleInterface(LoggerMixin):
+class ConsoleInterface:
     """Console interface for model/task selection, text input, and result display."""
 
     def display_welcome_message(self):

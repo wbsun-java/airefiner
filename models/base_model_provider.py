@@ -7,12 +7,12 @@ from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional
 
 from models.model_filter import clean_display_name, is_text_model
-from utils.logger import LoggerMixin, error, info, warning
+from utils.logger import error, info, warning
 
 TRUNCATION_NOTICE = "\n\n[Output truncated: model token limit reached]"
 
 
-class BaseModelProvider(ABC, LoggerMixin):
+class BaseModelProvider(ABC):
     """Base class for all model providers. Subclasses set ``provider_name``."""
 
     provider_name: str

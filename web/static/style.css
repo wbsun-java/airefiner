@@ -17,8 +17,6 @@
   --indigo: #6366f1;
   --violet: #8b5cf6;
   --purple: #a855f7;
-  --fuchsia: #c026d3;
-  --cyan: #22d3ee;
 
   --text-primary: #f0f0ff;
   --text-secondary: #a0a0c0;
@@ -26,7 +24,6 @@
 
   --success: #10b981;
   --error: #f43f5e;
-  --warning: #f59e0b;
 
   /* Typography */
   --font: 'Inter', system-ui, -apple-system, sans-serif;

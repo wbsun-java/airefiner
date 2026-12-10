@@ -53,10 +53,10 @@ def get_model_definitions() -> Dict[str, List[Dict[str, Any]]]:
 
     model_definitions: Dict[str, List[Dict[str, Any]]] = {}
     with ThreadPoolExecutor(max_workers=len(configured_providers)) as executor:
-        futures = {
-            executor.submit(_load_provider, name): name
+        futures = [
+            executor.submit(_load_provider, name)
             for name in configured_providers
-        }
+        ]
         for future in as_completed(futures):
             provider_name, models = future.result()
             model_definitions[provider_name] = models

@@ -4,6 +4,8 @@ Tests for CLI console grouping labels and the post-result menu flow.
 
 from unittest.mock import Mock, patch
 
+import pytest
+
 from main import AIRefinerApp
 from ui.console_interface import ConsoleInterface
 
@@ -14,6 +16,18 @@ class TestProviderGrouping:
             ["xai/grok-4.7", "openai/gpt-5", "anthropic/Claude Opus 5.5"]
         )
         assert list(grouped.keys()) == ["Anthropic", "OpenAI", "xAI"]
+
+
+@pytest.mark.parametrize("menu_input", ["0", EOFError], ids=["exit-choice", "closed-input"])
+def test_exit_from_model_menu(menu_input):
+    app = AIRefinerApp()
+    app.app_manager._models = {"openai/gpt-5": Mock()}
+
+    with patch("builtins.input", side_effect=[menu_input, KeyboardInterrupt]) as mock_input:
+        app._main_loop()
+
+    mock_input.assert_called_once_with("Enter choice: ")
+    app.app_manager._models["openai/gpt-5"].assert_not_called()
 
 
 class TestRefineChoice:

@@ -347,7 +347,9 @@ function syncBadgeToModel(modelKey) {
   });
 }
 
-function renderModelSelect(models) {
+function renderModels(models) {
+  state.models = models;
+  renderProviderBadges(extractProviders(models));
   modelSelect.textContent = '';
   if (models.length === 0) {
     const opt = document.createElement('option');
@@ -488,16 +490,14 @@ async function loadStatus() {
     return false;
   }
 
-  state.models = data.models;
   state.tasks = data.tasks;
   state.providerLabels = data.providers || {};
   if (!state.tasks.some((t) => t.key === state.selectedTaskKey)) {
     state.selectedTaskKey = state.tasks.length ? state.tasks[0].key : '1';
   }
 
-  renderModelSelect(data.models);
+  renderModels(data.models);
   renderTaskCards(data.tasks);
-  renderProviderBadges(extractProviders(data.models));
   selectTask(state.selectedTaskKey);
 
   setStatus(`${data.models.length} models ready`, 'online');
@@ -601,10 +601,7 @@ async function refreshModels() {
         return;
       }
     } else {
-      state.models = data.models;
-      renderModelSelect(data.models);
-      renderProviderBadges(extractProviders(data.models));
-      if (state.selectedModel) syncBadgeToModel(state.selectedModel);
+      renderModels(data.models);
       setStatus(`${data.models.length} models ready`, 'online');
     }
     refreshLabel.textContent = '✓ Done';

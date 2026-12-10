@@ -123,7 +123,6 @@ class GoogleModelProvider(BaseModelProvider):
         client = self._get_client()
 
         max_retries = 3
-        models = []
         for attempt in range(max_retries):
             try:
                 models = list(client.models.list())

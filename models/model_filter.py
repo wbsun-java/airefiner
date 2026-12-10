@@ -120,7 +120,7 @@ def is_text_model(model_id: str, provider: str = "") -> bool:
             debug(f"🔎 Filtering out non-text model ({keyword}): {model_id}")
             return False
 
-    for excluded in ModelFiltering.PROVIDER_EXCLUSIONS.get(provider, []) if provider else []:
+    for excluded in ModelFiltering.PROVIDER_EXCLUSIONS.get(provider, []):
         if _keyword_matches(excluded, words):
             debug(f"🔎 Filtering out provider-specific non-text model ({excluded}): {model_id}")
             return False

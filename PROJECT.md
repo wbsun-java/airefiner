@@ -68,7 +68,7 @@ AIRefiner follows a layered architecture where presentation (CLI and Web) is dec
 
 ### Request Execution Flow
 
-- **CLI path**: `AIRefinerApp` collects selections and multi-line text through `ConsoleInterface`, then calls `ApplicationManager.process_text(text_input)`. `ApplicationManager` tracks CLI session state (`selected_model`, `selected_task`, `last_result`, `last_result_task_id`, `last_result_is_error`) and delegates execution to `TaskProcessor.execute_task(...)`.
+- **CLI path**: `AIRefinerApp` collects selections and multi-line text through `ConsoleInterface`, then calls `ApplicationManager.process_text(text_input)`. `ApplicationManager` tracks CLI session state (`selected_model`, `selected_task`, `last_result`, `last_result_task_id`) and delegates execution to `TaskProcessor.execute_task(...)`. A failed request clears the previous result.
 - **Web path**: `POST /api/refine` validates `{model, task_key, text}`, resolves `task_id` from `TASKS[task_key]`, and calls `manager.task_processor.execute_task(model, text, task_id)` directly. Web requests are **stateless** and must never mutate `manager.selected_model` or `manager.selected_task`.
 - **Inside `TaskProcessor.execute_task()`**:
   1. Looks up or creates a `CircuitBreaker` dedicated to `model_key`.
@@ -159,10 +159,10 @@ airefiner/
   - `ModelProvider` enum: `openai`, `anthropic`, `google`, `xai`.
   - `PROVIDER_LABELS` + `provider_label(name)`: the single source of display labels (`OpenAI`, `Anthropic`, `Google`, `xAI`), used by the CLI menu and sent to the web UI via `/api/status`.
   - `TaskConfiguration`: `REFINE = "refine"`, `REFINE_PRESENTATION = "refine_presentation"`, `AUTO_TRANSLATE = "auto_translate"`.
-  - Runtime defaults: `DEFAULT_TEMPERATURE = 0.7`, `ANTHROPIC_MAX_TOKENS = 16000`, `ANTHROPIC_EFFORT = "low"`, `REQUEST_TIMEOUT_SECONDS = 600` (long thinking/reasoning generations can take minutes), `MAX_RETRIES = 0` (applied to every provider SDK client; SDKs would also retry timeouts, doubling a 10-minute wait), `OPENAI_REASONING_EFFORT = "low"`, `GEMINI_THINKING_LEVEL = "LOW"`, `MULTILINE_TERMINATOR = "done!!!"`.
+  - Runtime defaults: `DEFAULT_TEMPERATURE = 0.7`, `ANTHROPIC_MAX_TOKENS = 16000`, `ANTHROPIC_EFFORT = "low"`, `REQUEST_TIMEOUT_SECONDS = 600` (long thinking/reasoning generations can take minutes), `MAX_RETRIES = 0` (disables SDK retries for OpenAI and Anthropic), `OPENAI_REASONING_EFFORT = "low"`, `GEMINI_THINKING_LEVEL = "LOW"`, `MULTILINE_TERMINATOR = "done!!!"`.
   - `ModelFiltering`:
-    - `NON_TEXT_KEYWORDS` — global **whole-word** blocklist grouped by category: image/vision, video/omni, audio/speech/realtime/live, embeddings/retrieval, code/agents (`code`, `codex`, `computer-use`, `multi-agent`, `agent`, `robot`), domain verticals (`medical`, `math`, `research`, …), moderation/guard, legacy/fine-tune/`edit`/`search`, and non-EN/ZH regional models.
-    - `PROVIDER_EXCLUSIONS` — per-provider keywords, matched the same way. OpenAI excludes legacy `*-edit` models, `instruct`, and **every `pro` variant** (`o1-pro`, `o3-pro`, `gpt-5-pro`, …, which are not served by Chat Completions); Google excludes PaLM-era `bison`/`gecko`/`otter`/`unicorn`.
+    - `NON_TEXT_KEYWORDS` — global **whole-word** blocklist grouped by category: image/vision, video/omni, audio/speech/realtime/live, embeddings/retrieval, code/agents (`code`, `codex`, `computer-use`, `agent`, `robot`), domain verticals (`medical`, `math`, `research`, …), moderation/guard, legacy/fine-tune/`edit`/`search`, and non-EN/ZH regional models.
+    - `PROVIDER_EXCLUSIONS` — per-provider keywords, matched the same way. OpenAI excludes `instruct` and **every `pro` variant** (`o1-pro`, `o3-pro`, `gpt-5-pro`, …, which are not served by Chat Completions); Google excludes PaLM-era `bison`/`gecko`/`otter`/`unicorn`.
   - `LanguageSupport`: Unicode Chinese character range (`0x4e00`–`0x9fff`), and `CJK_RATIO_THRESHOLD = 0.5`.
   - `UIConfig`: CLI separators and status emoji prefixes.
 - **`config/config_manager.py`**:
@@ -174,7 +174,7 @@ airefiner/
 
 All providers inherit from `BaseModelProvider` (`models/base_model_provider.py`) and implement:
 - `_do_fetch_models()` — fetches and filters live model IDs (wrapped by `fetch_models()`, which catches failures and returns `get_fallback_models()`).
-- `get_fallback_models()` — returns curated fallback definitions when discovery fails or an API key is absent.
+- `get_fallback_models()` returns curated fallback definitions when discovery fails. Unconfigured providers are skipped during discovery.
 - `build_callable(model_id) -> Callable[[str], str]` — returns a closure executing a prompt string and returning plain text.
 
 Model definitions follow the uniform structure:
@@ -194,7 +194,7 @@ Model definitions follow the uniform structure:
 
 All providers also require their family prefix (`claude-`, `gemini-`, `grok-`) before keyword filtering. Fallback lists were refreshed on 2026-12-09 from live `models.list()` output.
 
-Every SDK client is created with `REQUEST_TIMEOUT_SECONDS` (and `MAX_RETRIES` for OpenAI/Anthropic), so a stuck call cannot hang a web request for the SDK default of ~10 minutes. Truncation notices come from `BaseModelProvider._mark_truncated()` (`TRUNCATION_NOTICE`).
+Every SDK client is created with `REQUEST_TIMEOUT_SECONDS` (600s) and `MAX_RETRIES = 0` (for OpenAI/Anthropic) so long reasoning generations can finish without triggering a second 10-minute retry. Truncation notices come from `BaseModelProvider._mark_truncated()` (`TRUNCATION_NOTICE`) across all four providers.
 
 **Filtering, Deduplication & Display Names (`models/model_filter.py`)**:
 - `is_text_model(model_id, provider)` excludes non-text models using **whole-word** matching: the ID is split into words on `- _ . : /`. Multi-word keywords (`computer-use`) must appear as consecutive words. Keywords of 5+ characters also match a word prefix (`health`→`healthcare`, `robot`→`robotics`). Shorter keywords must match a whole word, so `pic`, `edit` and `vit` no longer hit `topic`, `credit` or `vital`.
@@ -219,7 +219,6 @@ The app initializes a shared `ApplicationManager` at startup. If startup fails, 
 | `/api/refresh` | `POST` | — | Calls `manager.refresh_models()` to re-fetch models, reset circuit breakers, and return `{ok, models, count}`. If the refresh yields no models, the previous models are kept and `500` is returned. If startup had failed, it retries startup instead (`503` if it still fails). |
 | `/api/refine` | `POST` | `{"model": str, "task_key": "1"\|"2"\|"3", "text": str}` | Validates inputs (`400` on invalid), runs `manager.task_processor.execute_task(...)` statelessly, returns `{ok, result, model, task}` (or `500` on processing error). |
 
-**Frontend (`web/static/app.js` & `web/templates/index.html`)**:
 Any HTTP error on an `/api/*` path (404, 405, 413, …) is returned as JSON `{ok: false, error}` by a Flask `HTTPException` handler. Non-API paths keep Flask's HTML pages.
 
 **Frontend (`web/static/app.js` & `web/templates/index.html`)**:
@@ -292,11 +291,11 @@ python3 web_main.py --host 0.0.0.0
 
 The project uses `pytest` (configured in `pyproject.toml`) for an entirely **offline** unit test suite (no live API calls required).
 
-### Test Suite Breakdown (164 Tests)
+### Test Suite Breakdown (165 Tests)
 
 | Test File | Tests | Focus |
 | --- | --- | --- |
-| `tests/test_app_manager.py` | 30 | `ApplicationManager` state transitions, `refresh_models()` (incl. keeping models on an empty refresh), natural sorting, billing errors, and `TaskProcessor` execution |
+| `tests/test_app_manager.py` | 29 | `ApplicationManager` state transitions, `refresh_models()` (incl. keeping models on an empty refresh), natural sorting, billing errors, and `TaskProcessor` execution |
 | `tests/test_error_handler.py` | 29 | Custom exceptions, rate-limit/quota/404 messaging, `is_transient_error()` (HTTP + gRPC), and the `CircuitBreaker` state machine incl. failure predicate, single half-open probe, and `BaseException` safety |
 | `tests/test_provider_callables.py` | 28 | Sent kwargs bound to the real Anthropic/OpenAI SDK signatures, Anthropic `effort` / OpenAI temperature & `reasoning_effort` / Gemini `thinking_level` drop-on-400 + thread safety, empty-response guards, and truncation notices across all 4 providers |
 | `tests/test_config_manager.py` | 12 | Environment variable loading, API key validation rules, `TASKS` ↔ `TaskConfiguration` sync, and `get_config()` lifecycle |
@@ -304,7 +303,7 @@ The project uses `pytest` (configured in `pyproject.toml`) for an entirely **off
 | `tests/test_model_filter.py` | 13 | Whole-word keyword/provider filtering (agents, `pro`, false-positive and prefix cases), trailing/inline-date deduplication, `clean_display_name()`, and natural sort key |
 | `tests/test_translation_handler.py` | 10 | EN ↔ ZH detection, CJK-ratio routing for mixed text (excluding Japanese/Korean/non-Latin false positives), deterministic detection, and unsupported/empty fallback to refine |
 | `tests/test_base_model_provider.py` | 8 | `BaseModelProvider` fallback behavior, model definitions (incl. date-stripped display names), and cached SDK client reuse |
-| `tests/test_console_flow.py` | 6 | CLI provider labels, post-result menu mapping, "improve" reusing the previous result, and cancelled input reset |
+| `tests/test_console_flow.py` | 8 | CLI provider labels, menu exit on selection or closed input, post-result menu mapping, "improve" reusing the previous result, and cancelled input reset |
 | `tests/test_prompts.py` | 5 | All templates format with braces in input and fence it in `<text>` |
 | `tests/test_google_provider.py` | 5 | Offline Google discovery, retired Gemini filtering, client reuse, auth error fast-fail, and empty-response guard |
 | `tests/test_model_loader.py` | 3 | Skipping unconfigured providers, re-fetching on every call, and callable initialization errors |
@@ -356,5 +355,5 @@ CI (`.github/workflows/tests.yml`) runs the same three checks (ruff, pytest, `no
 - **Stateless Web API**: `web/app.py` must continue calling `manager.task_processor.execute_task(...)` directly without mutating `manager.selected_model` or `manager.selected_task`.
 - **Display name ≠ API ID**: Model keys shown in the CLI/Web (`{provider}/{display_name}`) may have release dates stripped by `clean_display_name()`. Always call providers with `model_name`, never by parsing the key. Two IDs that clean to the same display name would collide in `ApplicationManager._models`; `deduplicate_models()` prevents this for discovered models, so keep fallback lists free of such pairs.
 - **Whole-word keyword filtering**: `NON_TEXT_KEYWORDS` entries match whole ID words, with prefix matching only for keywords of 5+ characters. A new short keyword must equal a word exactly; a long one also catches longer words that start with it. Add a test in `tests/test_model_filter.py` for every new keyword.
-- **Auto-translate routing**: `TranslationHandler` first checks the CJK ratio, counting CJK characters vs. Latin words, against `CJK_RATIO_THRESHOLD`. A standalone run of 1–3 ideographs (a name, as in `Call 张伟 tomorrow`) counts as one word, so a Chinese name cannot flip a short English sentence to Chinese. Only when that check is inconclusive does it ask `langdetect`, which is seeded (`DetectorFactory.seed = 0`) so results are deterministic.
+- **Auto-translate routing**: `TranslationHandler` first checks the CJK ratio, counting CJK characters vs. non-CJK words, against `CJK_RATIO_THRESHOLD` (skipping the shortcut whenever Japanese Kana or Korean Hangul are present). A standalone run of 1–3 ideographs (a name, as in `Call 张伟 tomorrow`) counts as one word, so a Chinese name cannot flip a short English sentence to Chinese. Only when that check is inconclusive does it ask `langdetect`, which is seeded (`DetectorFactory.seed = 0`) so results are deterministic.
 - **Shared SDK Client Caching**: `BaseModelProvider._get_or_create_client()` creates one SDK client per provider instance (from the provider's own API key) on first use and reuses it across discovery and all model callables to minimize startup overhead and enable connection pooling.

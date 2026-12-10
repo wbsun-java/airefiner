@@ -84,8 +84,6 @@ class ModelFiltering:
     PROVIDER_EXCLUSIONS: Dict[str, List[str]] = {
         ModelProvider.OPENAI.value: ['pro', 'instruct'],
         ModelProvider.GOOGLE.value: ['bison', 'gecko', 'otter', 'unicorn'],
-        ModelProvider.ANTHROPIC.value: [],
-        ModelProvider.XAI.value: [],
     }
 
 

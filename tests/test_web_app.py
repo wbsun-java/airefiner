@@ -121,7 +121,6 @@ class TestWebRoutes:
 
         def _init(self):
             self._models = {"openai/gpt-4o": Mock(return_value="ok")}
-            return self._models, {}
 
         with patch("web.app.load_dotenv") as mock_dotenv, \
                 patch("web.app.load_config"), \

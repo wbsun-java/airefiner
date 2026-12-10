@@ -88,8 +88,6 @@ class ApplicationManager(LoggerMixin):
         self.selected_task: Optional[Dict[str, Any]] = None
         self.last_result: Optional[str] = None
         self.last_result_task_id: Optional[str] = None
-        self.last_result_is_error: bool = False
-        self._exit_requested: bool = False
         self._models: Dict[str, Any] = {}
         self._models_lock = threading.Lock()
 
@@ -158,21 +156,17 @@ class ApplicationManager(LoggerMixin):
             )
             self.last_result = result
             self.last_result_task_id = self.selected_task['id']
-            self.last_result_is_error = False
             return result
 
         except Exception as e:
             error_msg = handle_error(e, "Text processing")
             self.last_result = None
             self.last_result_task_id = None
-            self.last_result_is_error = True
             prefix = "Error" if isinstance(e, ProcessingError) else "Unexpected error"
             return f"{prefix}: {error_msg}"
 
     def should_refine_further(self) -> bool:
-        return (self.selected_task is not None and
-                self.last_result is not None and
-                not self.last_result_is_error)
+        return self.selected_task is not None and self.last_result is not None
 
     def can_use_previous_result(self) -> bool:
         return (self.selected_task is not None and
@@ -187,11 +181,3 @@ class ApplicationManager(LoggerMixin):
         self.selected_task = None
         self.last_result = None
         self.last_result_task_id = None
-        self.last_result_is_error = False
-
-    def exit_application(self):
-        self._exit_requested = True
-        self.logger.info("Application exit requested")
-
-    def is_exit_requested(self) -> bool:
-        return self._exit_requested

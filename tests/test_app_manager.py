@@ -259,6 +259,8 @@ class TestApplicationManager:
     def test_process_text_processing_error(self, app_manager):
         app_manager.selected_model = 'test_model'
         app_manager.selected_task = {'id': 'refine', 'name': 'Refine'}
+        app_manager.last_result = 'Previous result'
+        app_manager.last_result_task_id = 'refine'
 
         with patch.object(app_manager.task_processor, 'execute_task',
                           side_effect=ProcessingError("Processing failed", "refine")):
@@ -266,7 +268,8 @@ class TestApplicationManager:
 
         assert "Error:" in result
         assert app_manager.last_result is None
-        assert app_manager.last_result_is_error is True
+        assert app_manager.last_result_task_id is None
+        assert app_manager.should_refine_further() is False
 
     @pytest.mark.parametrize(("message", "code"), [
         ("Error code: 429 - You have no credits remaining.", None),
@@ -296,10 +299,8 @@ class TestApplicationManager:
         app_manager.last_result = "Some result"
         assert app_manager.should_refine_further() is True
 
-    def test_should_refine_further_false_error_result(self, app_manager):
+    def test_should_refine_further_false_without_result(self, app_manager):
         app_manager.selected_task = {'id': 'refine'}
-        app_manager.last_result = "Error: Something"
-        app_manager.last_result_is_error = True
         assert app_manager.should_refine_further() is False
 
     def test_can_use_previous_result_true(self, app_manager):
@@ -335,9 +336,3 @@ class TestApplicationManager:
         assert app_manager.selected_task is None
         assert app_manager.last_result is None
         assert app_manager.last_result_task_id is None
-        assert app_manager.last_result_is_error is False
-
-    def test_exit_application(self, app_manager):
-        assert app_manager.is_exit_requested() is False
-        app_manager.exit_application()
-        assert app_manager.is_exit_requested() is True

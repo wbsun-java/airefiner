@@ -18,7 +18,7 @@
         <img src="/static/logo.jpg" alt="AIRefiner logo" class="brand-logo" />
         <span class="brand-name">AIRefiner</span>
       </a>
-      <nav class="header-nav" aria-label="Main navigation">
+      <nav aria-label="Main navigation">
         <span class="status-badge" id="statusBadge" aria-live="polite">
           <span class="status-dot"></span>
           <span id="statusText">Connecting…</span>
@@ -39,7 +39,7 @@
         Transform rough drafts into polished, professional communications.<br />
         Supports text refinement, presentation enhancement, and intelligent EN ↔ ZH translation.
       </p>
-      <button class="hero-cta" id="heroCtaBtn" onclick="scrollToApp()">Start Refining →</button>
+      <button class="hero-cta" onclick="scrollToApp()">Start Refining →</button>
     </div>
     <div class="hero-bg" aria-hidden="true">
       <div class="orb orb-1"></div>
@@ -79,14 +79,14 @@
     <div class="app-container">
 
       <!-- LEFT PANEL: Controls -->
-      <aside class="panel panel-controls" aria-label="Configuration panel">
+      <aside class="panel" aria-label="Configuration panel">
         <div class="panel-header">
           <h2 class="panel-title">Configure</h2>
         </div>
         <div class="panel-body">
 
           <!-- Model Selector -->
-          <div class="form-group" id="modelGroup">
+          <div class="form-group">
             <label class="form-label" for="modelSelect">
               <span class="label-icon">🤖</span> AI Model
             </label>
@@ -100,7 +100,7 @@
           </div>
 
           <!-- Task Selector -->
-          <div class="form-group" id="taskGroup">
+          <div class="form-group">
             <label class="form-label">
               <span class="label-icon">🎯</span> Task
             </label>
@@ -128,7 +128,7 @@
       </aside>
 
       <!-- RIGHT PANEL: Editor -->
-      <section class="panel panel-editor" aria-label="Text editor">
+      <section class="panel" aria-label="Text editor">
         <div class="panel-header">
           <h2 class="panel-title">Editor</h2>
           <div class="panel-header-actions">
@@ -138,7 +138,7 @@
         <div class="panel-body editor-body">
 
           <!-- Input -->
-          <div class="editor-section">
+          <div>
             <div class="editor-section-header">
               <span class="editor-label">Your Text</span>
               <span class="char-count" id="charCount" aria-live="polite">0 chars</span>
@@ -166,7 +166,7 @@
           </div>
 
           <!-- Output -->
-          <div class="editor-section" id="outputSection" hidden>
+          <div id="outputSection" hidden>
             <div class="editor-section-header">
               <span class="editor-label">Refined Result</span>
               <div class="output-actions">
@@ -179,7 +179,7 @@
 
           <!-- Error Banner -->
           <div class="error-banner" id="errorBanner" hidden role="alert" aria-live="assertive">
-            <span class="error-icon" aria-hidden="true">⚠️</span>
+            <span aria-hidden="true">⚠️</span>
             <span id="errorMessage" style="flex:1"></span>
             <button class="error-dismiss" id="errorDismissBtn" aria-label="Dismiss error">✕</button>
           </div>

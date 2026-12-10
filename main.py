@@ -43,12 +43,12 @@ class AIRefinerApp(LoggerMixin):
             self.logger.info("AIRefiner application terminated")
 
     def _main_loop(self):
-        while not self.app_manager.is_exit_requested():
+        while True:
             try:
                 if not self.app_manager.selected_model:
                     choice = self._handle_model_selection()
                     if choice == "exit":
-                        self.app_manager.exit_application()
+                        self.logger.info("Application exit requested")
                         break
                     elif choice is None:
                         continue
@@ -64,7 +64,7 @@ class AIRefinerApp(LoggerMixin):
                 if not self._handle_text_processing() or not self._handle_post_processing():
                     self.app_manager.reset_state()
 
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, EOFError):
                 self.ui.display_warning("Operation cancelled by user")
                 break
             except Exception as e:
