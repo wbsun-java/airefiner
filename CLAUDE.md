@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Guidance for Claude Code and other coding agents working in this repository (`AGENTS.md` points here). User-facing docs live in `README.md`.
+Guidance for Claude Code and other coding agents working in this repository (`AGENTS.md` points here). User-facing docs live in `README.md`; `PROJECT.md` is the detailed architecture guide, maintained with Gemini Antigravity — keep it, and keep it in sync when behavior changes.
 
 ## Commands
 
@@ -104,4 +104,4 @@ The suite is fully offline; never add tests that call live providers. `tests/tes
 - Source task IDs and provider names from constants, never hard-coded strings.
 - Ruff (`E`, `F`, `W`, `I`, line length 120) runs in CI with pytest and `node --check`; keep all three green.
 - Commits: concise, imperative, prefix-based subjects (`fix: …`, `refactor: …`, `docs: …`, `test: …`), narrowly scoped.
-- Don't hard-code test counts or per-file numbers in docs — they go stale.
+- `PROJECT.md` lists per-file test counts; update them when tests are added or removed. Don't add test counts anywhere else.
