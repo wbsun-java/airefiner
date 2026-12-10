@@ -68,9 +68,14 @@ class TestGoogleModelDiscovery:
             result = GoogleModelProvider("test-key")._do_fetch_models()
 
         assert [model["model_name"] for model in result] == [
+            "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
+            "gemini-2.5-pro",
+            "gemini-3.5-flash",
             "gemini-3.5-flash-lite",
+            "gemini-3.7-flash",
             "gemini-3.8-flash",
+            "gemini-4-argon",
             "gemini-4-carbon",
         ]
 
@@ -118,8 +123,7 @@ class TestGoogleModelDiscovery:
     def test_build_callable_raises_on_empty_response(self):
         client = Mock()
         client.models.generate_content.return_value = SimpleNamespace(text="")
-        fake_types = SimpleNamespace(GenerateContentConfig=Mock(return_value={}))
-        fake_genai = SimpleNamespace(Client=Mock(return_value=client), types=fake_types)
+        fake_genai = SimpleNamespace(Client=Mock(return_value=client))
 
         with patch("models.google_provider.genai", fake_genai):
             call = GoogleModelProvider("test-key").build_callable("gemini-2.5-flash")

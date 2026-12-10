@@ -25,14 +25,6 @@ _RETIRED_MODEL_PREFIXES = (
     "gemini-1.5-",
     "gemini-2.0-",
 )
-# These IDs are redirected or no longer offered to new users. Discover their replacements by ID.
-_SUPERSEDED_MODEL_IDS = {
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-3.5-flash",
-    "gemini-3.7-flash",
-    "gemini-4-argon",
-}
 
 _NON_RETRYABLE_STATUS_CODES = {400, 401, 403, 404}
 _NON_RETRYABLE_KEYWORDS = ("api key", "unauthenticated", "permission", "invalid_argument")
@@ -53,9 +45,8 @@ def _is_thinking_rejection(exc: Exception) -> bool:
 
 
 def _is_available_model(model_id: str) -> bool:
-    """Exclude retired families and superseded model IDs."""
-    normalized = model_id.lower()
-    return normalized not in _SUPERSEDED_MODEL_IDS and not normalized.startswith(_RETIRED_MODEL_PREFIXES)
+    """Return whether a Gemini model family is still callable."""
+    return not model_id.lower().startswith(_RETIRED_MODEL_PREFIXES)
 
 
 def _is_retryable_error(exc: Exception) -> bool:
