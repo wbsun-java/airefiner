@@ -2,9 +2,9 @@
 Console user interface for AIRefiner application.
 """
 
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional
 
-from config.constants import UIConfig
+from config.constants import UIConfig, provider_label
 from models.model_filter import natural_sort_key
 from utils import input_helpers
 from utils.logger import LoggerMixin
@@ -88,7 +88,6 @@ class ConsoleInterface(LoggerMixin):
 
     def _group_models_by_provider(self, available_models: List[str]) -> Dict[str, List[tuple]]:
         grouped: Dict[str, List[tuple]] = {}
-        _display_names = {"xai": "xAI"}
 
         for model in available_models:
             if "/" in model:
@@ -97,7 +96,7 @@ class ConsoleInterface(LoggerMixin):
                 provider = "Unknown"
                 model_name = model
 
-            provider_display = _display_names.get(provider.lower(), provider.capitalize())
+            provider_display = provider_label(provider)
             grouped.setdefault(provider_display, []).append((model, model_name))
 
         return {p: sorted(models, key=lambda x: natural_sort_key(x[1]))
@@ -130,25 +129,40 @@ class ConsoleInterface(LoggerMixin):
 
     # ── Text input ───────────────────────────────────────────────────
 
-    def get_text_input(self, task_name: str, can_use_previous: bool = False,
-                       previous_result: Optional[str] = None) -> Optional[str]:
-        if can_use_previous and previous_result:
-            choice = input("Improve the previous result? (y/n) [y]: ").strip().lower()
-            if choice in ('y', ''):
-                self.display_status("Using previous result as input for further improvement", "info")
-                print("\n--- Previous Result ---")
-                print(previous_result)
-                print("----------------------")
-                return previous_result
+    def display_previous_result_as_input(self, previous_result: str):
+        self.display_status("Using previous result as input for further improvement", "info")
+        print("\n--- Previous Result ---")
+        print(previous_result)
+        print("----------------------")
 
+    def get_text_input(self, task_name: str) -> Optional[str]:
         try:
             return input_helpers.get_multiline_input(f"\nEnter the text for '{task_name}'")
         except KeyboardInterrupt:
             self.display_status("Input cancelled by user.", "warning")
             return None
 
-    def get_refine_choice(self) -> bool:
+    REFINE_IMPROVE = "improve"
+    REFINE_NEW_TEXT = "new"
+    REFINE_MENU = "menu"
+
+    def get_refine_choice(self, allow_improve: bool = True) -> str:
+        """
+        Ask what to do after a successful result: improve it, enter new text, or go back.
+        ``allow_improve=False`` hides the improve option (used for auto-translate, where
+        re-running on the output would just translate it back).
+        """
+        options = [
+            ("Improve this result further", self.REFINE_IMPROVE),
+            ("Enter new text (same model & task)", self.REFINE_NEW_TEXT),
+            ("Back to main menu", self.REFINE_MENU),
+        ]
+        if not allow_improve:
+            options = options[1:]
         print("\n--- Options ---")
-        print("1. Improve this result further")
-        print("2. Back to main menu")
-        return input("Enter choice [2]: ").strip() == "1"
+        for number, (label, _) in enumerate(options, 1):
+            print(f"{number}. {label}")
+        default = str(len(options))
+        choice = input(f"Enter choice [{default}]: ").strip() or default
+        by_number = {str(n): value for n, (_, value) in enumerate(options, 1)}
+        return by_number.get(choice, self.REFINE_MENU)

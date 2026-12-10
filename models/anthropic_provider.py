@@ -2,14 +2,28 @@
 Anthropic model provider - fetches and manages Anthropic Claude models.
 """
 
-from typing import List, Dict, Any, Callable
+import threading
+from typing import Any, Callable, Dict, List
 
 import anthropic
 
-from config.constants import ANTHROPIC_MAX_TOKENS
+from config.constants import (
+    ANTHROPIC_EFFORT,
+    ANTHROPIC_MAX_TOKENS,
+    MAX_RETRIES,
+    REQUEST_TIMEOUT_SECONDS,
+)
 from models.base_model_provider import BaseModelProvider
-from models.model_filter import is_text_model, deduplicate_models
-from utils.logger import info
+from models.model_filter import deduplicate_models, is_text_model
+from utils.logger import info, warning
+
+
+def _is_effort_rejection(exc: Exception) -> bool:
+    """True for a 400 saying the model does not support the effort setting."""
+    if not isinstance(exc, anthropic.BadRequestError):
+        return False
+    message = str(exc).lower()
+    return "effort" in message or "output_config" in message
 
 
 class AnthropicModelProvider(BaseModelProvider):
@@ -19,27 +33,51 @@ class AnthropicModelProvider(BaseModelProvider):
 
     def _get_client(self, api_key: str = None) -> anthropic.Anthropic:
         return self._get_or_create_client(
-            lambda key: anthropic.Anthropic(api_key=key), api_key
+            lambda key: anthropic.Anthropic(
+                api_key=key, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=MAX_RETRIES
+            ),
+            api_key,
         )
 
     def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
         client = self._get_client(api_key)
-        temperature = self.default_temperature
+        # Claude no longer accepts temperature/top_p/top_k; effort is the control.
+        # Mutable: models without effort support (e.g. Haiku 4.5) get it dropped for good.
+        optional: Dict[str, Any] = {"output_config": {"effort": ANTHROPIC_EFFORT}}
+        optional_lock = threading.Lock()
 
-        def call(prompt: str) -> str:
-            message = client.messages.create(
+        def _create(prompt: str, params: Dict[str, Any]):
+            return client.messages.create(
                 model=model_id,
                 max_tokens=ANTHROPIC_MAX_TOKENS,
-                temperature=temperature,
                 messages=[{"role": "user", "content": prompt}],
+                **params,
             )
+
+        def call(prompt: str) -> str:
+            with optional_lock:
+                params = dict(optional)
+            try:
+                message = _create(prompt, params)
+            except Exception as e:
+                if "output_config" not in params or not _is_effort_rejection(e):
+                    raise
+                warning(f"Anthropic model '{model_id}' rejected effort; retrying without it")
+                with optional_lock:
+                    optional.pop("output_config", None)
+                    retry_params = dict(optional)
+                message = _create(prompt, retry_params)
+            # Thinking blocks carry no .text, so only the answer text is collected.
             text_parts = [
                 block.text for block in (message.content or [])
-                if getattr(block, "text", None) is not None
+                if getattr(block, "text", None)
             ]
             if not text_parts:
                 raise RuntimeError(f"Anthropic model '{model_id}' returned an empty response")
-            return "\n".join(text_parts)
+            text = "\n".join(text_parts)
+            if getattr(message, "stop_reason", None) == "max_tokens":
+                text = self._mark_truncated(text, model_id)
+            return text
 
         return call
 
@@ -61,11 +99,11 @@ class AnthropicModelProvider(BaseModelProvider):
 
     def get_fallback_models(self) -> List[Dict[str, Any]]:
         fallback_models = [
-            ("claude-3-5-sonnet-20241022", "Claude Sonnet 3.5"),
-            ("claude-3-7-sonnet-20250219", "Claude Sonnet 3.7"),
-            ("claude-sonnet-4-20250514", "Claude Sonnet 4"),
-            ("claude-opus-4-20250514", "Claude Opus 4"),
-            ("claude-3-5-haiku-20241022", "Claude Haiku 3.5"),
+            ("claude-opus-5-5", "Claude Opus 5.5"),
+            ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+            ("claude-haiku-5-5", "Claude Haiku 5.5"),
+            ("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+            ("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
         ]
         return [
             self.create_model_definition(model_id, display_name)

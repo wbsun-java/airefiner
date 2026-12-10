@@ -4,11 +4,11 @@ Centralized configuration management with validation for AIRefiner.
 
 import os
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
 
 from config.constants import ModelProvider, TaskConfiguration
-from utils.logger import info, error as log_error
-
+from utils.logger import error as log_error
+from utils.logger import info
 
 # Hardcoded tasks - these don't change at runtime
 TASKS: Dict[str, Dict[str, Any]] = {

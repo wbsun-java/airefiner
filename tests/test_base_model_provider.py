@@ -2,7 +2,9 @@
 Unit tests for BaseModelProvider shared helpers.
 """
 from unittest.mock import patch
+
 import pytest
+
 from models.base_model_provider import BaseModelProvider
 
 

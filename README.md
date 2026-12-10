@@ -37,7 +37,9 @@ The program offers previous-result improvement only when continuing with the sam
 airefiner/
 ├── main.py                    # CLI entry point
 ├── web_main.py                # Flask web server entry point
-├── requirements.txt           # Dependencies
+├── requirements.txt           # Runtime dependencies
+├── requirements-dev.txt       # Development dependencies (pytest, ruff)
+├── pyproject.toml             # Ruff linter configuration
 ├── pytest.ini                 # Test configuration
 ├── .env                       # API keys (user-created, not in repo)
 │
@@ -57,7 +59,7 @@ airefiner/
 │   └── static/                # Vanilla JS, CSS, and assets
 │
 ├── models/                    # AI model management
-│   ├── model_loader.py        # Orchestrator: fetch, cache, initialize
+│   ├── model_loader.py        # Orchestrator: parallel fetch and initialization
 │   ├── base_model_provider.py # Abstract base class with shared client caching
 │   ├── openai_provider.py     # OpenAI (GPT)
 │   ├── google_provider.py     # Google (Gemini)
@@ -80,10 +82,13 @@ airefiner/
 │   ├── test_app_manager.py
 │   ├── test_base_model_provider.py
 │   ├── test_config_manager.py
+│   ├── test_console_flow.py
 │   ├── test_error_handler.py
 │   ├── test_google_provider.py
 │   ├── test_model_filter.py
 │   ├── test_model_loader.py
+│   ├── test_prompts.py
+│   ├── test_provider_callables.py
 │   ├── test_translation_handler.py
 │   └── test_web_app.py
 │
@@ -98,7 +103,7 @@ airefiner/
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt  # runtime deps + pytest & ruff (use requirements.txt for runtime only)
 ```
 
 ### 2. Create a `.env` file with your API keys
@@ -180,7 +185,7 @@ The system automatically filters out non-text models (image, audio, video, embed
 main.py (AIRefinerApp)
   └── ui/console_interface.py      # All user I/O — no business logic
   └── core/app_manager.py          # ApplicationManager + TaskProcessor — no I/O
-        └── models/model_loader.py # Provider loading + caching
+        └── models/model_loader.py # Parallel provider loading and initialization
               └── models/*_provider.py
 ```
 
@@ -203,7 +208,7 @@ Ensure at least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, 
 ### Dependencies
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python3 -m pytest tests/
 ```
 
@@ -214,7 +219,7 @@ Auto-translation uses `langdetect`. If detection is wrong for short or mixed-lan
 ## Quick Start
 
 1. `python3 -m venv .venv && source .venv/bin/activate`
-2. `pip install -r requirements.txt`
+2. `pip install -r requirements-dev.txt` (or `requirements.txt` for runtime only)
 3. Add at least one API key to `.env`
 4. `python3 -m pytest tests/` to verify
 5. `python3 main.py` to run

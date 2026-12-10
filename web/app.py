@@ -9,19 +9,24 @@ CLI mode: python main.py
 """
 
 import os
-import sys
-from typing import Optional
-
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
+import threading
+from typing import Any, Dict, Optional
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, render_template
+from flask import Flask, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
 
-from config.config_manager import load_config, TASKS
+from config.config_manager import TASKS, load_config
+from config.constants import PROVIDER_LABELS
 from core.app_manager import ApplicationManager
 from utils.error_handler import ProcessingError
+
+# Project root (one level above web/), used to locate .env.
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# Upper bound for request bodies; Flask answers larger ones with 413 automatically.
+MAX_REQUEST_BYTES = 1 * 1024 * 1024
 
 
 def create_app(manager: Optional[ApplicationManager] = None) -> Flask:
@@ -29,18 +34,43 @@ def create_app(manager: Optional[ApplicationManager] = None) -> Flask:
     static_dir = os.path.join(os.path.dirname(__file__), 'static')
 
     app = Flask(__name__, template_folder=template_dir, static_folder=static_dir)
-    app.config['JSON_AS_ASCII'] = False  # Support Chinese characters in JSON
+    app.json.ensure_ascii = False  # Return Chinese as UTF-8, not \uXXXX escapes
+    app.config['MAX_CONTENT_LENGTH'] = MAX_REQUEST_BYTES
 
-    _init_error: Optional[str] = None
-    if manager is None:
-        load_dotenv(dotenv_path=os.path.join(PROJECT_ROOT, '.env'))
+    # Mutable holder so a failed startup can be retried later via /api/refresh.
+    state: Dict[str, Any] = {'manager': manager, 'init_error': None}
+    state_lock = threading.Lock()
+
+    def _try_initialize(reload_env: bool = False) -> bool:
+        """(Re)run startup: load .env + config and initialize models. Returns success."""
+        load_dotenv(dotenv_path=os.path.join(PROJECT_ROOT, '.env'), override=reload_env)
         try:
             load_config()
-            manager = ApplicationManager()
-            manager.initialize()
+            new_manager = ApplicationManager()
+            new_manager.initialize()
         except Exception as exc:
-            manager = None
-            _init_error = str(exc)
+            state['init_error'] = str(exc)
+            return False
+        state['manager'] = new_manager
+        state['init_error'] = None
+        return True
+
+    def _unavailable():
+        return jsonify({
+            'ok': False,
+            'error': state['init_error'],
+            'hint': 'Fix the configuration or network, then POST /api/refresh to retry startup.',
+        }), 503
+
+    if manager is None:
+        _try_initialize()
+
+    @app.errorhandler(HTTPException)
+    def _http_error(e: HTTPException):
+        """Return JSON (not Flask's HTML page) for API errors such as 404/405/413."""
+        if request.path.startswith('/api/'):
+            return jsonify({'ok': False, 'error': e.description}), e.code
+        return e
 
     @app.route('/')
     def index():
@@ -49,21 +79,32 @@ def create_app(manager: Optional[ApplicationManager] = None) -> Flask:
     @app.route('/api/status')
     def api_status():
         """Health check — returns available models and tasks."""
+        manager = state['manager']
         if manager is None:
-            return jsonify({'ok': False, 'error': _init_error}), 503
+            return _unavailable()
 
         models = manager.get_available_models()
         tasks = [
             {'key': k, 'id': v['id'], 'name': v['name']}
             for k, v in TASKS.items()
         ]
-        return jsonify({'ok': True, 'models': models, 'tasks': tasks})
+        return jsonify({
+            'ok': True, 'models': models, 'tasks': tasks, 'providers': PROVIDER_LABELS,
+        })
 
     @app.route('/api/refresh', methods=['POST'])
     def api_refresh():
-        """Force a re-fetch of models from all providers, bypassing the 1-hour cache."""
-        if manager is None:
-            return jsonify({'ok': False, 'error': _init_error}), 503
+        """
+        Re-fetch models from all configured providers.
+        If startup previously failed, retry the whole startup (reloading .env) instead.
+        """
+        with state_lock:
+            manager = state['manager']
+            if manager is None:
+                if not _try_initialize(reload_env=True):
+                    return _unavailable()
+                models_list = state['manager'].get_available_models()
+                return jsonify({'ok': True, 'models': models_list, 'count': len(models_list)})
         try:
             models_list = manager.refresh_models()
             return jsonify({'ok': True, 'models': models_list, 'count': len(models_list)})
@@ -80,20 +121,28 @@ def create_app(manager: Optional[ApplicationManager] = None) -> Flask:
             task_key: str  — task key "1", "2", or "3"
             text    : str  — text to process
         """
+        manager = state['manager']
         if manager is None:
-            return jsonify({'ok': False, 'error': _init_error}), 503
+            return _unavailable()
 
-        data = request.get_json(force=True, silent=True) or {}
-        model = (data.get('model') or '').strip()
-        task_key = (data.get('task_key') or '').strip()
-        text = (data.get('text') or '').strip()
+        data = request.get_json(force=True, silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'ok': False, 'error': 'Request body must be a JSON object'}), 400
 
-        if not model:
+        raw_model = data.get('model')
+        raw_task_key = data.get('task_key')
+        raw_text = data.get('text')
+
+        if not isinstance(raw_model, str) or not raw_model.strip():
             return jsonify({'ok': False, 'error': 'model is required'}), 400
-        if task_key not in TASKS:
+        if not isinstance(raw_task_key, str) or raw_task_key.strip() not in TASKS:
             return jsonify({'ok': False, 'error': f'task_key must be one of {list(TASKS.keys())}'}), 400
-        if not text:
+        if not isinstance(raw_text, str) or not raw_text.strip():
             return jsonify({'ok': False, 'error': 'text is required'}), 400
+
+        model = raw_model.strip()
+        task_key = raw_task_key.strip()
+        text = raw_text.strip()
 
         available = manager.get_available_models()
         if model not in available:

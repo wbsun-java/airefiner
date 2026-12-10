@@ -3,12 +3,18 @@ Application manager for AIRefiner - separates business logic from UI logic.
 """
 
 import threading
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from config.constants import TaskConfiguration
 from models import model_loader
 from models.model_filter import natural_sort_key
-from utils.error_handler import handle_error, ModelInitializationError, ProcessingError, CircuitBreaker
+from utils.error_handler import (
+    CircuitBreaker,
+    ModelInitializationError,
+    ProcessingError,
+    handle_error,
+    is_transient_error,
+)
 from utils.logger import LoggerMixin
 
 
@@ -29,18 +35,20 @@ class TaskProcessor(LoggerMixin):
 
     def execute_task(self, model_key: str, text_input: str, task_id: str) -> str:
         try:
-            with self._cb_lock:
-                if model_key not in self.circuit_breakers:
-                    self.logger.info(f"Creating new circuit breaker for model '{model_key}'")
-                    self.circuit_breakers[model_key] = CircuitBreaker(name=model_key)
-                circuit_breaker = self.circuit_breakers[model_key]
-
             # Keep deferred import so unit tests can patch prompts.refine_prompts directly.
             from prompts import refine_prompts
 
             model_callable = self.get_model(model_key)
             if not model_callable:
                 raise ProcessingError(f"Model '{model_key}' not found", task_id)
+
+            with self._cb_lock:
+                if model_key not in self.circuit_breakers:
+                    self.logger.info(f"Creating new circuit breaker for model '{model_key}'")
+                    self.circuit_breakers[model_key] = CircuitBreaker(
+                        name=model_key, is_failure=is_transient_error
+                    )
+                circuit_breaker = self.circuit_breakers[model_key]
 
             if task_id == TaskConfiguration.AUTO_TRANSLATE:
                 if self._translation_handler is None:
@@ -122,9 +130,16 @@ class ApplicationManager(LoggerMixin):
             )
 
     def refresh_models(self) -> List[str]:
-        """Clear the model definition cache, re-fetch models, and reset circuit breakers."""
-        model_loader.clear_cache()
+        """
+        Re-fetch models from all providers and reset circuit breakers.
+        If the refresh yields no models (e.g. network outage), the current models are
+        kept and ModelInitializationError is raised.
+        """
         new_models, new_errors = model_loader.initialize_models()
+        if not new_models:
+            raise ModelInitializationError(
+                "Refresh returned no models; keeping the previous model list.", "refresh"
+            )
         with self._models_lock:
             self._models = new_models
             self._errors = new_errors

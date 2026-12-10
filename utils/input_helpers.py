@@ -1,5 +1,6 @@
 from config.constants import MULTILINE_TERMINATOR
 
+
 def get_multiline_input(prompt_message: str) -> str:
     """Helper function to get multi-line input from the user."""
     print(prompt_message)

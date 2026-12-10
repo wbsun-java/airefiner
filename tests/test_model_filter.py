@@ -60,6 +60,23 @@ class TestIsTextModel:
         assert is_text_model("gemini-computer-use-preview", "google") is False
         assert is_text_model("text-bison-001", "google") is False
 
+    def test_short_keywords_do_not_match_inside_other_words(self):
+        # 'pic' / 'edit' / 'vit' / 'dev' / 'pro' must match whole words only
+        assert is_text_model("gpt-5-topic", "openai") is True
+        assert is_text_model("gpt-5-credit", "openai") is True
+        assert is_text_model("claude-vital", "anthropic") is True
+        assert is_text_model("gpt-5-devday", "openai") is True
+        assert is_text_model("gpt-5-promo", "openai") is True
+
+    def test_long_keywords_match_word_prefixes(self):
+        assert is_text_model("gemini-robotics-er-1.5-preview", "google") is False
+        assert is_text_model("model-healthcare-1", "openai") is False
+        assert is_text_model("text-embedding-3-small", "openai") is False
+
+    def test_multi_word_keywords_require_consecutive_words(self):
+        assert is_text_model("gpt-computer-use", "openai") is False
+        assert is_text_model("gpt-use-computer", "openai") is True
+
 
 class TestDeduplicateModels:
     def test_drops_dated_snapshots_when_base_exists(self):

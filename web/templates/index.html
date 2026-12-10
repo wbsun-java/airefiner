@@ -161,6 +161,7 @@
               </span>
               <span class="btn-spinner" id="btnSpinner" hidden aria-hidden="true"></span>
             </button>
+            <button class="icon-btn cancel-btn" id="cancelBtn" type="button" hidden aria-label="Cancel request">✕ Cancel</button>
             <div class="process-meta" id="processMeta" aria-live="polite"></div>
           </div>
 
@@ -169,7 +170,8 @@
             <div class="editor-section-header">
               <span class="editor-label">Refined Result</span>
               <div class="output-actions">
-                <button class="icon-btn" id="copyBtn" title="Copy result" aria-label="Copy refined text">⎘ Copy</button>
+                <button class="icon-btn" id="formatToggleBtn" type="button" title="Toggle formatted / raw view" aria-pressed="true">Show raw</button>
+                <button class="icon-btn" id="copyBtn" title="Copy result (raw text)" aria-label="Copy refined text">⎘ Copy</button>
               </div>
             </div>
             <div class="editor-output" id="outputText" aria-live="polite" aria-label="Refined text output"></div>

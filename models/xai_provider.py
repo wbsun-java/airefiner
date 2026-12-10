@@ -2,13 +2,14 @@
 xAI model provider - fetches and manages xAI Grok models.
 """
 
-from typing import List, Dict, Any, Callable
+from typing import Any, Callable, Dict, List
 
 from xai_sdk import Client
 from xai_sdk.chat import user as xai_user
 
+from config.constants import REQUEST_TIMEOUT_SECONDS
 from models.base_model_provider import BaseModelProvider
-from models.model_filter import is_text_model, deduplicate_models
+from models.model_filter import deduplicate_models, is_text_model
 from utils.logger import info
 
 
@@ -18,7 +19,9 @@ class XAIModelProvider(BaseModelProvider):
         super().__init__(api_key, provider_name)
 
     def _get_client(self, api_key: str = None) -> Client:
-        return self._get_or_create_client(lambda key: Client(api_key=key), api_key)
+        return self._get_or_create_client(
+            lambda key: Client(api_key=key, timeout=REQUEST_TIMEOUT_SECONDS), api_key
+        )
 
     def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
         client = self._get_client(api_key)
@@ -28,8 +31,10 @@ class XAIModelProvider(BaseModelProvider):
             chat.append(xai_user(prompt))
             response = chat.sample()
             content = getattr(response, "content", None)
-            if content is None:
+            if not content:
                 raise RuntimeError(f"xAI model '{model_id}' returned an empty response")
+            if getattr(response, "finish_reason", None) in ("REASON_MAX_LEN", "REASON_MAX_CONTEXT"):
+                content = self._mark_truncated(content, model_id)
             return content
 
         return call
@@ -46,4 +51,7 @@ class XAIModelProvider(BaseModelProvider):
         return models
 
     def get_fallback_models(self) -> List[Dict[str, Any]]:
-        return self._build_fallback_list(["grok-4-0709", "grok-3", "grok-3-mini"])
+        return self._build_fallback_list([
+            "grok-4.7", "grok-4.6",
+            "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning",
+        ])

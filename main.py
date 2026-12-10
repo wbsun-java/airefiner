@@ -4,10 +4,11 @@ Main application entry point for AIRefiner.
 
 from dotenv import load_dotenv
 
+from config.config_manager import get_config, load_config
+from config.constants import TaskConfiguration
 from core.app_manager import ApplicationManager
 from ui.console_interface import ConsoleInterface
 from utils.logger import LoggerMixin
-from config.config_manager import load_config, get_config
 
 # Load environment variables from .env file
 load_dotenv()
@@ -20,6 +21,8 @@ class AIRefinerApp(LoggerMixin):
         super().__init__()
         self.app_manager = ApplicationManager()
         self.ui = ConsoleInterface()
+        # Set when the user chose "Improve this result further"; consumed on the next pass.
+        self._reuse_previous = False
 
     def run(self):
         try:
@@ -59,9 +62,7 @@ class AIRefinerApp(LoggerMixin):
                         continue
                     self.app_manager.selected_task = task
 
-                self._handle_text_processing()
-
-                if not self._handle_post_processing():
+                if not self._handle_text_processing() or not self._handle_post_processing():
                     self.app_manager.reset_state()
 
             except KeyboardInterrupt:
@@ -81,35 +82,39 @@ class AIRefinerApp(LoggerMixin):
             return "exit"
         return self.ui.select_model(available_models)
 
-    def _handle_text_processing(self):
+    def _handle_text_processing(self) -> bool:
         task_name = self.app_manager.selected_task['name']
-        can_use_previous = self.app_manager.can_use_previous_result()
-        previous_result = (
-            self.app_manager.get_previous_result()
-            if can_use_previous else None
-        )
+        reuse = self._reuse_previous and self.app_manager.can_use_previous_result()
+        self._reuse_previous = False
 
-        text_input = self.ui.get_text_input(
-            task_name, can_use_previous, previous_result
-        )
+        if reuse:
+            text_input = self.app_manager.get_previous_result()
+            self.ui.display_previous_result_as_input(text_input)
+        else:
+            text_input = self.ui.get_text_input(task_name)
         if not text_input:
-            return
+            return False
 
         self.ui.display_status("Processing text...", "loading")
         result = self.app_manager.process_text(text_input)
         self.ui.display_result(result)
+        return True
 
     def _handle_post_processing(self) -> bool:
         """
-        Handle post-processing options (refine further, save, etc.).
-        
+        Offer next steps after a successful result.
+
         Returns:
-            True to continue with current selections, False to reset to main menu
+            True to continue with the current model & task, False to reset to main menu
         """
-        # Check if user can refine further (available for all tasks)
-        if self.app_manager.should_refine_further():
-            return self.ui.get_refine_choice()
-        return False
+        if not self.app_manager.should_refine_further():
+            return False
+        task_id = self.app_manager.selected_task['id']
+        choice = self.ui.get_refine_choice(
+            allow_improve=task_id != TaskConfiguration.AUTO_TRANSLATE
+        )
+        self._reuse_previous = choice == ConsoleInterface.REFINE_IMPROVE
+        return choice in (ConsoleInterface.REFINE_IMPROVE, ConsoleInterface.REFINE_NEW_TEXT)
 
 
 def main():

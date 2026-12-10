@@ -2,32 +2,75 @@
 Translation Handler - Automatic language detection and translation.
 """
 
-from typing import Dict, Any
+import re
+from typing import Any, Dict
 
 try:
-    from langdetect import detect
+    from langdetect import DetectorFactory, detect
     from langdetect.lang_detect_exception import LangDetectException
 
+    # langdetect is non-deterministic unless seeded; fix it so identical input
+    # always routes the same way.
+    DetectorFactory.seed = 0
     LangDetectError = LangDetectException
 except ImportError:
     detect = None
     LangDetectError = Exception
 
-from prompts.translate_prompts import TRANSLATE_EN_TO_ZH_PROMPT, TRANSLATE_ZH_TO_EN_PROMPT
-from prompts.refine_prompts import REFINE_TEXT_PROMPT
 from config.constants import LanguageSupport, TaskConfiguration
+from prompts.refine_prompts import REFINE_TEXT_PROMPT
+from prompts.translate_prompts import TRANSLATE_EN_TO_ZH_PROMPT, TRANSLATE_ZH_TO_EN_PROMPT
 from utils.logger import LoggerMixin
+
+# Non-CJK alphabetic/script words (Latin, Cyrillic, Arabic, etc.) used as the
+# denominator alongside CJK ideographs so mixed-script text isn't misread as Chinese.
+_NON_CJK_WORD = re.compile(r'[^\W\d_\u4e00-\u9fff]+')
+# A standalone run of 1-3 CJK ideographs (not touching letters, digits or other
+# ideographs), e.g. the name in "Call 张伟 tomorrow". It counts as one word, not one
+# unit per character, so a Chinese name cannot tip a short English sentence to 'zh'.
+_STANDALONE_CJK_RUN = re.compile(r'(?<!\w)[\u4e00-\u9fff]{1,3}(?!\w)')
+# Japanese Kana and Korean Hangul: text containing these is not Chinese even when it
+# also includes shared Kanji/Hanja code points in 0x4E00–0x9FFF.
+_KANA_OR_HANGUL = re.compile(r'[\u3040-\u30ff\uac00-\ud7af]')
 
 
 class TranslationHandler(LoggerMixin):
     """Handles automatic language detection and translation between English and Chinese."""
 
+    @staticmethod
+    def _cjk_ratio(text: str) -> float:
+        """
+        Share of Chinese content. Each CJK ideograph and each non-CJK word counts as
+        one unit (a Chinese character carries roughly a word's worth of meaning),
+        except that a standalone run of 1-3 ideographs (typically a name, as in
+        "Call 张伟 tomorrow") counts as a single unit.
+        """
+        low, high = LanguageSupport.CHINESE_UNICODE_RANGE
+        cjk = sum(1 for c in text if low <= ord(c) <= high)
+        for run in _STANDALONE_CJK_RUN.findall(text):
+            cjk -= len(run) - 1
+        non_cjk_words = len(_NON_CJK_WORD.findall(text))
+        total = cjk + non_cjk_words
+        return cjk / total if total else 0.0
+
     def detect_language(self, text: str) -> tuple:
-        if not detect or not text.strip():
+        clean_text = text.strip()
+        if not clean_text:
+            return 'unknown', 0.0
+
+        # Chinese mixed with English terms is often mislabelled 'en' by langdetect;
+        # a clear share of CJK characters (without Japanese Kana / Korean Hangul) is
+        # a more reliable signal.
+        if (not _KANA_OR_HANGUL.search(clean_text)
+                and self._cjk_ratio(clean_text) >= LanguageSupport.CJK_RATIO_THRESHOLD):
+            confidence = self._calculate_confidence(clean_text, 'zh')
+            self.logger.info(f"Detected language: zh via CJK ratio (confidence: {confidence:.2f})")
+            return 'zh', confidence
+
+        if not detect:
             return 'unknown', 0.0
 
         try:
-            clean_text = text.strip()
             detected_lang = detect(clean_text)
             confidence = self._calculate_confidence(clean_text, detected_lang)
             self.logger.info(f"Detected language: {detected_lang} (confidence: {confidence:.2f})")
@@ -86,5 +129,8 @@ class TranslationHandler(LoggerMixin):
 
     def get_translation_prompt(self, text: str) -> str:
         direction = self._determine_translation_direction(text)
-        self.logger.info(f"Translation: {direction['source_language']} -> {direction['target_language']}, task: {direction['task_id']}")
+        self.logger.info(
+            f"Translation: {direction['source_language']} -> {direction['target_language']}, "
+            f"task: {direction['task_id']}"
+        )
         return direction['prompt']

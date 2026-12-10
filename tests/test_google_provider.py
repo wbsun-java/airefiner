@@ -28,7 +28,35 @@ class TestGoogleModelDiscovery:
                 supported_actions=["generateContent"],
             ),
             SimpleNamespace(
+                name="models/gemini-2.5-pro",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-2.5-flash-lite",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
                 name="models/gemini-3.5-flash",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-3.5-flash-lite",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-3.8-flash",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-3.7-flash",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-4-argon",
+                supported_actions=["generateContent"],
+            ),
+            SimpleNamespace(
+                name="models/gemini-4-carbon",
                 supported_actions=["generateContent"],
             ),
         ]
@@ -40,23 +68,26 @@ class TestGoogleModelDiscovery:
             result = GoogleModelProvider("test-key")._do_fetch_models()
 
         assert [model["model_name"] for model in result] == [
-            "gemini-2.5-flash",
-            "gemini-3.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-4-carbon",
         ]
 
     def test_fallback_models_exclude_retired_generations(self):
         result = GoogleModelProvider("test-key").get_fallback_models()
         model_ids = [model["model_name"] for model in result]
 
-        assert "gemini-3.5-flash" in model_ids
+        assert {"gemini-3.8-flash", "gemini-3.5-flash-lite"} <= set(model_ids)
+        assert not {"gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash"}.intersection(model_ids)
         assert not any(model_id.startswith("gemini-2.0-") for model_id in model_ids)
         assert not any(model_id.startswith("gemini-1.5-") for model_id in model_ids)
 
     def test_reuses_single_client_across_discovery_and_callables(self):
         client = Mock()
         client.models.list.return_value = [
-            SimpleNamespace(name="models/gemini-2.5-flash", supported_actions=["generateContent"]),
-            SimpleNamespace(name="models/gemini-2.5-pro", supported_actions=["generateContent"]),
+            SimpleNamespace(name="models/gemini-3.5-flash-lite", supported_actions=["generateContent"]),
+            SimpleNamespace(name="models/gemini-3.8-flash", supported_actions=["generateContent"]),
         ]
         fake_genai = SimpleNamespace(Client=Mock(return_value=client))
 

@@ -2,18 +2,20 @@
 Google Gemini model provider - fetches and manages Google AI models.
 """
 
+import re
+import threading
 import time
-from typing import List, Dict, Any, Callable
+from typing import Any, Callable, Dict, List
 
 try:
     from google import genai
 except ImportError:  # pragma: no cover - depends on the local optional dependency
     genai = None
 
+from config.constants import GEMINI_THINKING_LEVEL, REQUEST_TIMEOUT_SECONDS
 from models.base_model_provider import BaseModelProvider
-from models.model_filter import is_text_model, deduplicate_models
+from models.model_filter import deduplicate_models, is_text_model
 from utils.logger import info, warning
-
 
 # Google can continue returning shut-down model IDs from models.list(). Keep
 # lifecycle filtering separate from capability filtering so retired text models
@@ -23,14 +25,37 @@ _RETIRED_MODEL_PREFIXES = (
     "gemini-1.5-",
     "gemini-2.0-",
 )
+# These IDs are redirected or no longer offered to new users. Discover their replacements by ID.
+_SUPERSEDED_MODEL_IDS = {
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-3.5-flash",
+    "gemini-3.7-flash",
+    "gemini-4-argon",
+}
 
 _NON_RETRYABLE_STATUS_CODES = {400, 401, 403, 404}
 _NON_RETRYABLE_KEYWORDS = ("api key", "unauthenticated", "permission", "invalid_argument")
 
 
+# Gemini 3+ accepts thinking_level; refinement/translation need only shallow thinking.
+_THINKING_LEVEL_FAMILY = re.compile(r'^gemini-([3-9]|\d{2})', re.IGNORECASE)
+
+
+def supports_thinking_level(model_id: str) -> bool:
+    return bool(_THINKING_LEVEL_FAMILY.match(model_id))
+
+
+def _is_thinking_rejection(exc: Exception) -> bool:
+    """True for a 400 error complaining about the thinking configuration."""
+    status = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+    return status == 400 and "thinking" in str(exc).lower()
+
+
 def _is_available_model(model_id: str) -> bool:
-    """Return whether a Gemini model family is still callable."""
-    return not model_id.lower().startswith(_RETIRED_MODEL_PREFIXES)
+    """Exclude retired families and superseded model IDs."""
+    normalized = model_id.lower()
+    return normalized not in _SUPERSEDED_MODEL_IDS and not normalized.startswith(_RETIRED_MODEL_PREFIXES)
 
 
 def _is_retryable_error(exc: Exception) -> bool:
@@ -50,21 +75,49 @@ class GoogleModelProvider(BaseModelProvider):
     def _get_client(self, api_key: str = None):
         if genai is None:
             raise ImportError("google-genai package is not available")
-        return self._get_or_create_client(lambda key: genai.Client(api_key=key), api_key)
+        # HttpOptions.timeout is in milliseconds; a dict avoids depending on genai.types here.
+        return self._get_or_create_client(
+            lambda key: genai.Client(
+                api_key=key, http_options={"timeout": REQUEST_TIMEOUT_SECONDS * 1000}
+            ),
+            api_key,
+        )
 
     def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
         client = self._get_client(api_key)
-        temperature = self.default_temperature
+        # Plain dict config (accepted by the SDK); mutable so a rejected thinking
+        # setting can be dropped for this model.
+        config: Dict[str, Any] = {}
+        if supports_thinking_level(model_id):
+            config["thinking_config"] = {"thinking_level": GEMINI_THINKING_LEVEL}
+        else:
+            config["temperature"] = self.default_temperature
+        config_lock = threading.Lock()
 
         def call(prompt: str) -> str:
-            response = client.models.generate_content(
-                model=model_id,
-                contents=prompt,
-                config=genai.types.GenerateContentConfig(temperature=temperature),
-            )
+            with config_lock:
+                call_config = dict(config)
+            try:
+                response = client.models.generate_content(
+                    model=model_id, contents=prompt, config=call_config
+                )
+            except Exception as e:
+                if "thinking_config" not in call_config or not _is_thinking_rejection(e):
+                    raise
+                warning(f"Google model '{model_id}' rejected thinking_level; retrying without it")
+                with config_lock:
+                    config.pop("thinking_config", None)
+                    retry_config = dict(config)
+                response = client.models.generate_content(
+                    model=model_id, contents=prompt, config=retry_config
+                )
             text = getattr(response, "text", None)
             if not text:
                 raise RuntimeError(f"Google model '{model_id}' returned an empty response")
+            candidates = getattr(response, "candidates", None) or []
+            finish_reason = getattr(candidates[0], "finish_reason", None) if candidates else None
+            if getattr(finish_reason, "name", finish_reason) == "MAX_TOKENS":
+                text = self._mark_truncated(text, model_id)
             return text
 
         return call
@@ -103,6 +156,6 @@ class GoogleModelProvider(BaseModelProvider):
 
     def get_fallback_models(self) -> List[Dict[str, Any]]:
         return self._build_fallback_list([
-            "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview",
-            "gemini-2.5-flash", "gemini-2.5-pro",
+            "gemini-3.8-flash", "gemini-3.6-flash",
+            "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
         ])

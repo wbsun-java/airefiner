@@ -65,10 +65,17 @@ class TestWebRoutes:
         assert fake_manager.selected_task == {"id": "refine_presentation", "name": "Presentation"}
 
     def test_refine_validation_errors(self, client):
-        assert client.post("/api/refine", json={"task_key": "1", "text": "hi"}).status_code == 400
-        assert client.post("/api/refine", json={"model": "openai/gpt-4o", "task_key": "9", "text": "hi"}).status_code == 400
-        assert client.post("/api/refine", json={"model": "openai/gpt-4o", "task_key": "1", "text": "  "}).status_code == 400
-        assert client.post("/api/refine", json={"model": "openai/missing", "task_key": "1", "text": "hi"}).status_code == 400
+        invalid_bodies = [
+            {"task_key": "1", "text": "hi"},
+            {"model": "openai/gpt-4o", "task_key": "9", "text": "hi"},
+            {"model": "openai/gpt-4o", "task_key": 1, "text": "hi"},
+            {"model": 123, "task_key": "1", "text": "hi"},
+            {"model": "openai/gpt-4o", "task_key": "1", "text": "  "},
+            {"model": "openai/missing", "task_key": "1", "text": "hi"},
+            ["not", "a", "dict"],
+        ]
+        for body in invalid_bodies:
+            assert client.post("/api/refine", json=body).status_code == 400
 
     def test_refine_returns_500_on_processing_error(self, client, fake_manager):
         with patch.object(
@@ -105,3 +112,82 @@ class TestWebRoutes:
         res = test_client.get("/api/status")
         assert res.status_code == 503
         assert res.get_json()["ok"] is False
+
+    def test_refresh_retries_startup_after_initialization_failure(self):
+        with patch("web.app.load_config", side_effect=ValueError("Missing API key")):
+            app = create_app()
+        test_client = app.test_client()
+        assert test_client.get("/api/status").status_code == 503
+
+        def _init(self):
+            self._models = {"openai/gpt-4o": Mock(return_value="ok")}
+            return self._models, {}
+
+        with patch("web.app.load_dotenv") as mock_dotenv, \
+                patch("web.app.load_config"), \
+                patch.object(ApplicationManager, "initialize", _init):
+            res = test_client.post("/api/refresh")
+
+        mock_dotenv.assert_called_once()
+        assert mock_dotenv.call_args.kwargs.get("override") is True
+        assert res.status_code == 200
+        assert res.get_json() == {"ok": True, "models": ["openai/gpt-4o"], "count": 1}
+        assert test_client.get("/api/status").status_code == 200
+
+    def test_refresh_retry_still_failing_returns_503_with_hint(self):
+        with patch("web.app.load_config", side_effect=ValueError("Missing API key")):
+            app = create_app()
+            res = app.test_client().post("/api/refresh")
+        assert res.status_code == 503
+        assert "Missing API key" in res.get_json()["error"]
+        assert "/api/refresh" in res.get_json()["hint"]
+
+    def test_chinese_output_is_returned_as_utf8(self, client, fake_manager):
+        fake_manager._models["openai/gpt-4o"] = Mock(return_value="你好，世界")
+        res = client.post("/api/refine", json={"model": "openai/gpt-4o", "task_key": "3", "text": "Hello"})
+        assert res.status_code == 200
+        assert "你好，世界".encode("utf-8") in res.data
+
+    def test_oversized_request_is_rejected_with_json(self, client):
+        res = client.post(
+            "/api/refine",
+            data=b"x" * (1024 * 1024 + 1),
+            content_type="application/json",
+        )
+        assert res.status_code == 413
+        assert res.is_json and res.get_json()["ok"] is False
+
+    def test_api_404_and_405_return_json(self, client):
+        res = client.get("/api/does-not-exist")
+        assert res.status_code == 404
+        assert res.is_json and res.get_json()["ok"] is False
+
+        res = client.get("/api/refine")
+        assert res.status_code == 405
+        assert res.is_json and res.get_json()["ok"] is False
+
+    def test_non_api_404_keeps_html(self, client):
+        res = client.get("/no-such-page")
+        assert res.status_code == 404
+        assert not res.is_json
+
+    def test_status_includes_provider_labels(self, client):
+        providers = client.get("/api/status").get_json()["providers"]
+        assert providers["xai"] == "xAI"
+        assert providers["openai"] == "OpenAI"
+
+
+class TestWebMainHostSafety:
+    def test_default_host_is_loopback(self):
+        import web_main
+        with patch("sys.argv", ["web_main.py"]):
+            assert web_main.parse_args().host == "127.0.0.1"
+
+    def test_warns_for_network_host_and_debug(self, capsys):
+        import web_main
+        web_main.warn_if_unsafe("127.0.0.1", debug=True)
+        assert capsys.readouterr().out == ""
+        web_main.warn_if_unsafe("0.0.0.0", debug=True)
+        out = capsys.readouterr().out
+        assert "no authentication" in out
+        assert "REMOTE CODE EXECUTION" in out

@@ -4,11 +4,13 @@ Base classes for model providers to eliminate code duplication.
 
 import threading
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any, Optional, Callable
+from typing import Any, Callable, Dict, List, Optional
 
 from config.constants import DEFAULT_TEMPERATURE
 from models.model_filter import clean_display_name, is_text_model
-from utils.logger import info, error, LoggerMixin
+from utils.logger import LoggerMixin, error, info, warning
+
+TRUNCATION_NOTICE = "\n\n[Output truncated: model token limit reached]"
 
 
 class BaseModelProvider(ABC, LoggerMixin):
@@ -56,6 +58,11 @@ class BaseModelProvider(ABC, LoggerMixin):
     @abstractmethod
     def build_callable(self, model_id: str, api_key: str) -> Callable[[str], str]:
         pass
+
+    def _mark_truncated(self, text: str, model_id: str) -> str:
+        """Log and append a visible notice when a response hit the output token limit."""
+        warning(f"{self.provider_name} model '{model_id}' stopped at the output token limit; result is truncated")
+        return text + TRUNCATION_NOTICE
 
     def _build_fallback_list(self, model_ids: List[str]) -> List[Dict[str, Any]]:
         """Build model definitions from a list of IDs, filtering non-text models."""

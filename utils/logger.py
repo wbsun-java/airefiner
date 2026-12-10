@@ -22,9 +22,9 @@ class ColoredFormatter(logging.Formatter):
 
     EMOJI_REPLACEMENTS = {
         '✅': '[OK]', '❌': '[ERROR]', '⚠️': '[WARN]', 'ℹ️': '[INFO]',
-        '⏳': '[LOADING]', '🔎': '[FILTER]', '📋': '[CACHE]', '💾': '[SAVE]',
+        '⏳': '[LOADING]', '🔎': '[FILTER]',
         '📊': '[STATS]', '🔄': '[RETRY]', '⚪': '[SKIP]', '🤖': '[AI]',
-        '👋': '[BYE]', '🗑️': '[CLEAR]',
+        '👋': '[BYE]',
     }
 
     def __init__(self, fmt=None, datefmt=None, *, safe_mode: bool = False):
@@ -46,15 +46,22 @@ class ColoredFormatter(logging.Formatter):
         return super().format(record)
 
 
+def _resolve_log_level() -> int:
+    """Read LOG_LEVEL (e.g. DEBUG, INFO, WARNING) from the environment; default INFO."""
+    level = logging.getLevelName(os.getenv('LOG_LEVEL', 'INFO').strip().upper())
+    return level if isinstance(level, int) else logging.INFO
+
+
 def _setup_logger() -> logging.Logger:
     """Create and configure the application logger."""
+    level = _resolve_log_level()
     _logger = logging.getLogger('airefiner')
     _logger.handlers.clear()
-    _logger.setLevel(logging.INFO)
+    _logger.setLevel(level)
     _logger.propagate = False
 
     handler = logging.StreamHandler(sys.stdout)
-    handler.setLevel(logging.INFO)
+    handler.setLevel(level)
     handler.setFormatter(ColoredFormatter(
         '%(asctime)s - %(name)s - %(levelname)s - %(message)s',
         datefmt='%H:%M:%S',

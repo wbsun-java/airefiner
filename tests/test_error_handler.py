@@ -2,6 +2,7 @@
 Unit tests for error handling system.
 """
 
+import threading
 import time
 from unittest.mock import patch
 
@@ -9,12 +10,13 @@ import pytest
 
 from utils.error_handler import (
     AIRefinerError,
-    ModelInitializationError,
     APIError,
-    ProcessingError,
-    ErrorHandler,
     CircuitBreaker,
-    handle_error
+    ErrorHandler,
+    ModelInitializationError,
+    ProcessingError,
+    handle_error,
+    is_transient_error,
 )
 
 
@@ -101,6 +103,19 @@ class TestErrorHandler:
         result = error_handler._get_user_friendly_message(RuntimeError("RESOURCE_EXHAUSTED"))
         assert "rate limit or quota exceeded" in result.lower()
 
+    def test_not_found_shows_provider_message_without_error_payload(self, error_handler):
+        class FakeModelNotFound(Exception):
+            code = 404
+            message = "Gemini 4 Argon is no longer available to new users. Use Gemini 4 Carbon. "
+
+        error = FakeModelNotFound("404 NOT_FOUND. {'error': {'code': 404}}")
+        result = error_handler.handle_error(error)
+
+        assert result == (
+            "API request failed (404). Gemini 4 Argon is no longer available to new users. Use Gemini 4 Carbon."
+        )
+        assert is_transient_error(error) is False
+
 
 class TestCircuitBreaker:
     """Test CircuitBreaker class."""
@@ -183,6 +198,107 @@ class TestCircuitBreaker:
         # Another isolated failure should not open the circuit
         with pytest.raises(ValueError):
             breaker.call(lambda: (_ for _ in ()).throw(ValueError("transient 2")))
+        assert breaker.state == "closed"
+
+
+class _HTTPError(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
+class _GrpcStatus:
+    def __init__(self, name):
+        self.name = name
+
+
+class _GrpcError(Exception):
+    def __init__(self, name):
+        super().__init__(name)
+        self._status = _GrpcStatus(name)
+
+    def code(self):
+        return self._status
+
+
+class TestIsTransientError:
+    def test_permanent_http_client_errors(self):
+        for status in (400, 401, 403, 404, 422):
+            assert is_transient_error(_HTTPError(status)) is False
+
+    def test_retryable_http_errors(self):
+        for status in (408, 409, 429, 500, 503):
+            assert is_transient_error(_HTTPError(status)) is True
+
+    def test_grpc_codes(self):
+        assert is_transient_error(_GrpcError("INVALID_ARGUMENT")) is False
+        assert is_transient_error(_GrpcError("UNAUTHENTICATED")) is False
+        assert is_transient_error(_GrpcError("UNAVAILABLE")) is True
+        assert is_transient_error(_GrpcError("DEADLINE_EXCEEDED")) is True
+
+    def test_unknown_errors_are_transient(self):
+        assert is_transient_error(ValueError("boom")) is True
+        assert is_transient_error(TimeoutError()) is True
+
+
+class TestCircuitBreakerFailurePredicate:
+    def test_permanent_errors_never_open_circuit(self):
+        breaker = CircuitBreaker(failure_threshold=2, is_failure=is_transient_error)
+        for _ in range(5):
+            with pytest.raises(_HTTPError):
+                breaker.call(lambda: (_ for _ in ()).throw(_HTTPError(400)))
+        assert breaker.state == "closed"
+        assert breaker.failure_count == 0
+
+    def test_rate_limit_errors_open_circuit(self):
+        breaker = CircuitBreaker(failure_threshold=2, is_failure=is_transient_error)
+        for _ in range(2):
+            with pytest.raises(_HTTPError):
+                breaker.call(lambda: (_ for _ in ()).throw(_HTTPError(429)))
+        assert breaker.state == "open"
+
+    def test_half_open_allows_single_concurrent_probe(self):
+        breaker = CircuitBreaker(failure_threshold=1, recovery_timeout=0.01)
+        with pytest.raises(ValueError):
+            breaker.call(lambda: (_ for _ in ()).throw(ValueError("down")))
+        time.sleep(0.02)
+
+        probe_started = threading.Event()
+        release_probe = threading.Event()
+
+        def slow_probe():
+            probe_started.set()
+            release_probe.wait(2)
+            return "recovered"
+
+        results = {}
+        t = threading.Thread(target=lambda: results.setdefault("probe", breaker.call(slow_probe)))
+        t.start()
+        assert probe_started.wait(2)
+
+        with pytest.raises(APIError, match="Circuit breaker is open"):
+            breaker.call(lambda: "concurrent")
+
+        release_probe.set()
+        t.join(2)
+        assert results["probe"] == "recovered"
+        assert breaker.state == "closed"
+        assert breaker.call(lambda: "after") == "after"
+
+    def test_half_open_probe_base_exception_does_not_deadlock(self):
+        breaker = CircuitBreaker(failure_threshold=1, recovery_timeout=0.01)
+        with pytest.raises(ValueError):
+            breaker.call(lambda: (_ for _ in ()).throw(ValueError("down")))
+        time.sleep(0.02)
+
+        def interrupted_probe():
+            raise KeyboardInterrupt()
+
+        with pytest.raises(KeyboardInterrupt):
+            breaker.call(interrupted_probe)
+
+        assert breaker.state == "half-open"
+        assert breaker.call(lambda: "recovered") == "recovered"
         assert breaker.state == "closed"
 
 

@@ -6,9 +6,15 @@ description: Common commands for running the app and tests
 # Run the CLI application
 python3 main.py
 
-# Run the web interface (Flask, http://localhost:5000)
+# Run the web interface (Flask, http://127.0.0.1:5000 — loopback by default; --host 0.0.0.0 to expose)
 python3 web_main.py
 python3 web_main.py --port 8080 --debug
+
+# Install runtime + dev dependencies (pytest, ruff — not in requirements.txt)
+uv pip install -r requirements-dev.txt
+
+# Lint (config in pyproject.toml; CI runs ruff + pytest + node --check)
+ruff check .
 
 # Run all unit tests
 python3 -m pytest tests/

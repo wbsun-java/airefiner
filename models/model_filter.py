@@ -3,7 +3,7 @@ Model filtering - identifies text-based models suitable for content refinement.
 """
 
 import re
-from typing import List, Dict
+from typing import Dict, List
 
 from config.constants import ModelFiltering
 from utils.logger import debug
@@ -78,22 +78,51 @@ def natural_sort_key(text: str) -> list:
     return [int(s) if s.isdigit() else s.lower() for s in re.split(r'(\d+)', text)]
 
 
+_WORD_SPLIT = re.compile(r'[-_.:/\s]+')
+# Single-word keywords at least this long may also match the start of a word.
+_PREFIX_MATCH_MIN_LEN = 5
+
+
+def _split_words(text: str) -> List[str]:
+    return [w for w in _WORD_SPLIT.split(text.lower()) if w]
+
+
+def _keyword_matches(keyword: str, words: List[str]) -> bool:
+    """
+    Whole-word keyword matching against a model ID's words.
+    - Multi-word keywords ('computer-use') must appear as consecutive words.
+    - Single-word keywords match a word exactly, or as a word prefix when the
+      keyword is long enough to be unambiguous ('health' -> 'healthcare').
+    """
+    kw_words = _split_words(keyword)
+    if not kw_words:
+        return False
+
+    if len(kw_words) > 1:
+        n = len(kw_words)
+        return any(words[i:i + n] == kw_words for i in range(len(words) - n + 1))
+
+    kw = kw_words[0]
+    if len(kw) >= _PREFIX_MATCH_MIN_LEN:
+        return any(w.startswith(kw) for w in words)
+    return kw in words
+
+
 def is_text_model(model_id: str, provider: str = "") -> bool:
     """
     Filter to identify text-based models suitable for content refinement.
-    Uses keyword heuristics to exclude image/audio/video/embedding models.
+    Uses whole-word keyword heuristics to exclude image/audio/video/embedding models.
     """
-    model_id_lower = model_id.lower()
+    words = _split_words(model_id)
 
     for keyword in ModelFiltering.NON_TEXT_KEYWORDS:
-        if keyword in model_id_lower:
+        if _keyword_matches(keyword, words):
             debug(f"🔎 Filtering out non-text model ({keyword}): {model_id}")
             return False
 
-    if provider and provider in ModelFiltering.PROVIDER_EXCLUSIONS:
-        for excluded in ModelFiltering.PROVIDER_EXCLUSIONS[provider]:
-            if excluded.lower() in model_id_lower:
-                debug(f"🔎 Filtering out provider-specific non-text model: {model_id}")
-                return False
+    for excluded in ModelFiltering.PROVIDER_EXCLUSIONS.get(provider, []) if provider else []:
+        if _keyword_matches(excluded, words):
+            debug(f"🔎 Filtering out provider-specific non-text model ({excluded}): {model_id}")
+            return False
 
     return True

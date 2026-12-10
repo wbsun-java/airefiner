@@ -3,18 +3,11 @@ Model loader - orchestrates dynamic fetching and initialization of AI models fro
 """
 
 import importlib
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from config.config_manager import get_config
-from config.constants import CACHE_DURATION_SECONDS
-from utils.logger import info, warning, error
-
-_model_cache: Dict[str, List[Dict[str, Any]]] = {}
-_cache_timestamp: float = 0.0
-_cache_lock = threading.Lock()
+from utils.logger import error, info, warning
 
 _PROVIDER_REGISTRY = {
     "openai": ("models.openai_provider", "OpenAIModelProvider"),
@@ -31,27 +24,13 @@ def _get_provider_class(provider_name: str):
     return getattr(module, class_name)
 
 
-def clear_cache() -> None:
-    """Clear the cached model definitions so the next call re-fetches from providers."""
-    global _model_cache, _cache_timestamp
-    with _cache_lock:
-        _model_cache = {}
-        _cache_timestamp = 0.0
-
-
 def get_model_definitions() -> Dict[str, List[Dict[str, Any]]]:
     """
-    Fetch model definitions from all configured providers with 1-hour caching.
+    Fetch model definitions from all configured providers in parallel.
     Providers without an API key are skipped without importing their SDKs.
     Falls back to predefined models when an API discovery call fails.
+    Called once at startup and again on each explicit refresh.
     """
-    global _model_cache, _cache_timestamp
-
-    with _cache_lock:
-        if _model_cache and (time.time() - _cache_timestamp) < CACHE_DURATION_SECONDS:
-            info("📋 Using cached model definitions")
-            return _model_cache
-
     config = get_config()
     api_keys = config.api_config.get_api_keys()
 
@@ -83,11 +62,6 @@ def get_model_definitions() -> Dict[str, List[Dict[str, Any]]]:
             provider_name, models = future.result()
             model_definitions[provider_name] = models
 
-    with _cache_lock:
-        _model_cache = model_definitions
-        _cache_timestamp = time.time()
-
-    info(f"💾 Model definitions cached for {CACHE_DURATION_SECONDS // 60} minutes")
     info(f"📊 Total models after filtering: {sum(len(m) for m in model_definitions.values())}")
 
     return model_definitions
@@ -107,19 +81,8 @@ def initialize_models() -> Tuple[Dict[str, Any], Dict[str, str]]:
         if not model_list:
             continue
 
-        # api_key was already stored on the provider during get_model_definitions()
+        # Only providers with a configured key reach here (see get_model_definitions()).
         api_key = model_list[0]["provider"].api_key
-
-        if not api_key:
-            warning(
-                f"\n⚪ {provider_name.capitalize()} API Key not found, "
-                f"skipping {provider_name} models."
-            )
-            for md in model_list:
-                initialization_errors[md["key"]] = (
-                    f"{provider_name.capitalize()} API Key not found."
-                )
-            continue
 
         info(f"\n-- Initializing {provider_name.capitalize()} models --")
         for md in model_list:

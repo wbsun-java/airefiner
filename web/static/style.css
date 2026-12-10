@@ -778,3 +778,49 @@ body {
   .process-btn { width: 100%; }
   .footer-inner { flex-direction: column; text-align: center; }
 }
+
+/* ── Cancel button (shown only while a request is running) ── */
+.cancel-btn { border-color: rgba(239, 68, 68, 0.35); }
+.cancel-btn:hover { border-color: rgba(239, 68, 68, 0.7); }
+
+/* ── Disabled state during in-flight processing ── */
+.task-card.disabled { opacity: 0.6; pointer-events: none; }
+.provider-badge:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* ── Formatted (Markdown) output ── */
+.editor-output.formatted { white-space: normal; }
+.editor-output.formatted > :first-child { margin-top: 0; }
+.editor-output.formatted > :last-child { margin-bottom: 0; }
+.editor-output.formatted p { margin: 0 0 0.8em; }
+.editor-output.formatted h3,
+.editor-output.formatted h4,
+.editor-output.formatted h5,
+.editor-output.formatted h6 { margin: 1em 0 0.5em; line-height: 1.3; }
+.editor-output.formatted h3 { font-size: 1.15rem; }
+.editor-output.formatted h4 { font-size: 1.02rem; }
+.editor-output.formatted h5,
+.editor-output.formatted h6 { font-size: 0.95rem; }
+.editor-output.formatted ul,
+.editor-output.formatted ol { margin: 0 0 0.8em; padding-left: 1.4em; }
+.editor-output.formatted li { margin: 0.2em 0; }
+.editor-output.formatted code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--bg-3);
+}
+.editor-output.formatted pre {
+  margin: 0 0 0.8em;
+  padding: 0.75em 0.9em;
+  border-radius: 6px;
+  background: var(--bg-3);
+  overflow-x: auto;
+  white-space: pre;
+}
+.editor-output.formatted pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 0.85em;
+}
+.editor-output.formatted hr { border: 0; border-top: 1px solid var(--border); margin: 1em 0; }

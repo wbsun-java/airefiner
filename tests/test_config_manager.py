@@ -8,11 +8,11 @@ from unittest.mock import patch
 import pytest
 
 from config.config_manager import (
+    TASKS,
     APIConfiguration,
     ApplicationConfiguration,
-    load_config,
     get_config,
-    TASKS,
+    load_config,
 )
 from config.constants import ModelProvider
 

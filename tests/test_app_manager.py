@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 import prompts.refine_prompts  # noqa: F401 - ensure submodule is loaded for isolated patch() calls
-from core.app_manager import TaskProcessor, ApplicationManager
+from core.app_manager import ApplicationManager, TaskProcessor
 from utils.error_handler import ModelInitializationError, ProcessingError
 
 
@@ -30,6 +30,7 @@ class TestTaskProcessor:
 
         assert "Model 'nonexistent_model' not found" in str(exc_info.value)
         assert exc_info.value.task_id == 'refine'
+        assert 'nonexistent_model' not in task_processor.circuit_breakers
 
     def test_execute_task_unknown_task_id(self, task_processor, mock_get_model):
         mock_get_model.return_value = Mock()
@@ -204,9 +205,8 @@ class TestApplicationManager:
         assert app_manager.get_available_models() == ['model1', 'model2', 'model10']
 
     @patch('core.app_manager.model_loader.initialize_models')
-    @patch('core.app_manager.model_loader.clear_cache')
-    def test_refresh_models_clears_cache_updates_errors_and_resets_breakers(
-        self, mock_clear_cache, mock_initialize, app_manager
+    def test_refresh_models_updates_models_errors_and_resets_breakers(
+        self, mock_initialize, app_manager
     ):
         app_manager.task_processor.circuit_breakers['old/m'] = Mock()
         mock_initialize.return_value = (
@@ -216,11 +216,26 @@ class TestApplicationManager:
 
         models = app_manager.refresh_models()
 
-        mock_clear_cache.assert_called_once()
         mock_initialize.assert_called_once()
         assert models == ['openai/gpt-4o']
         assert app_manager._errors == {'google/gemini': 'init failed'}
         assert app_manager.task_processor.circuit_breakers == {}
+
+    @patch('core.app_manager.model_loader.initialize_models')
+    def test_refresh_models_keeps_previous_models_when_refresh_is_empty(
+        self, mock_initialize, app_manager
+    ):
+        previous = {'openai/gpt-4o': Mock()}
+        app_manager._models = dict(previous)
+        breaker = Mock()
+        app_manager.task_processor.circuit_breakers['openai/gpt-4o'] = breaker
+        mock_initialize.return_value = ({}, {'openai/gpt-4o': 'network down'})
+
+        with pytest.raises(ModelInitializationError, match="keeping the previous model list"):
+            app_manager.refresh_models()
+
+        assert app_manager._models == previous
+        assert app_manager.task_processor.circuit_breakers == {'openai/gpt-4o': breaker}
 
     def test_process_text_no_model(self, app_manager):
         result = app_manager.process_text("test input")
@@ -255,6 +270,29 @@ class TestApplicationManager:
         assert "Error:" in result
         assert app_manager.last_result is None
         assert app_manager.last_result_is_error is True
+
+    @pytest.mark.parametrize(("message", "code"), [
+        ("Error code: 429 - You have no credits remaining.", None),
+        ("Request rejected.", "credit_balance_exhausted"),
+        ("Request rejected.", "insufficient_quota"),
+    ])
+    def test_process_text_reports_exhausted_api_credits(self, app_manager, message, code):
+        error = RuntimeError(message)
+        error.status_code = 429
+        error.code = code
+        model = Mock(side_effect=error)
+        model_key = 'openai/gpt-6-sol'
+        app_manager._models = {model_key: model}
+        app_manager.selected_model = model_key
+        app_manager.selected_task = {'id': 'refine'}
+
+        for _ in range(4):
+            result = app_manager.process_text("test input")
+            assert "out of credits" in result
+            assert "another configured provider" in result
+
+        assert model.call_count == 4
+        assert app_manager.task_processor.circuit_breakers[model_key].failure_count == 0
 
     def test_should_refine_further_true(self, app_manager):
         app_manager.selected_task = {'id': 'refine'}

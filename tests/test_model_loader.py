@@ -1,20 +1,11 @@
 """
-Unit tests for model_loader orchestration, caching, and lazy provider loading.
+Unit tests for model_loader orchestration and lazy provider loading.
 """
 
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-import pytest
-
 from models import model_loader
-
-
-@pytest.fixture(autouse=True)
-def clean_model_cache():
-    model_loader.clear_cache()
-    yield
-    model_loader.clear_cache()
 
 
 def _fake_config(api_keys):
@@ -38,7 +29,7 @@ class TestModelLoader:
         assert list(defs.keys()) == ["openai"]
         assert len(defs["openai"]) == 1
 
-    def test_uses_cache_until_clear_cache_called(self):
+    def test_each_call_refetches_from_providers(self):
         fake_provider = Mock()
         fake_provider.api_key = "sk-openai-1234567890"
         fake_provider.fetch_models.return_value = [
@@ -51,10 +42,6 @@ class TestModelLoader:
             first = model_loader.get_model_definitions()
             second = model_loader.get_model_definitions()
             assert first == second
-            assert fake_provider.fetch_models.call_count == 1
-
-            model_loader.clear_cache()
-            model_loader.get_model_definitions()
             assert fake_provider.fetch_models.call_count == 2
 
     def test_initialize_models_builds_callables_and_records_errors(self):
