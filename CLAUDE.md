@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code and other coding agents working in this repository (`AGENTS.md` points here). User-facing docs live in `README.md`.
 
 ## Commands
 
@@ -20,6 +20,9 @@ ruff check .
 
 # Run all unit tests
 python3 -m pytest tests/
+
+# Check frontend JS syntax after web changes
+node --check web/static/app.js
 
 # Run a single test file
 python3 -m pytest tests/test_app_manager.py
@@ -63,26 +66,42 @@ main.py (AIRefinerApp, CLI)      web_main.py → web/app.py (Flask app factory)
 
 **Task IDs** are constants on `TaskConfiguration` in `config/constants.py`. Always use the constant (e.g. `TaskConfiguration.REFINE_PRESENTATION`), never raw strings — the prompt map in `TaskProcessor.execute_task()` uses these as dict keys.
 
-**xAI uses the native `xai-sdk`**: `models/xai_provider.py` uses `client.models.list_language_models()` for model listing and the chat builder pattern (`client.chat.create` → `chat.append(user(...))` → `chat.sample()`) for inference.
+**xAI uses the native `xai-sdk` for everything**: `models/xai_provider.py` uses `client.models.list_language_models()` (gRPC) for model listing and the chat builder pattern (`client.chat.create` → `chat.append(user(...))` → `chat.sample()`) for inference.
 
 **SDK imports**: `anthropic`, `openai`, and `xai_sdk` are imported unconditionally at module level. `google.genai` is the exception — it uses a guarded import (`genai = None` on `ImportError`) with an explicit check in `_get_client()`. Keep this asymmetry.
 
 **Google model lifecycle filtering** (`models/google_provider.py`): `_RETIRED_MODEL_PREFIXES` (`gemini-1.0-`, `gemini-1.5-`, `gemini-2.0-`) drops shut-down model families that Google's `models.list()` still returns. This is deliberately separate from capability filtering in `model_filter.py`.
 
-**Model filtering** (`models/model_filter.py`): `is_text_model()` applies the `ModelFiltering.NON_TEXT_KEYWORDS` blocklist and per-provider `ModelFiltering.PROVIDER_EXCLUSIONS` using **whole-word** matching (ID split on `- _ . : /`; keywords of 5+ chars also match a word prefix). Add a test for every new keyword. `deduplicate_models()` drops dated snapshot IDs — trailing (`gpt-4o-2024-11-20`) or inline (`grok-4.20-0309-reasoning`) — when a base ID exists. `clean_display_name()` strips dates from the UI display name only; `model_name` keeps the real API ID.
+**Model filtering** (`models/model_filter.py`): `is_text_model()` applies the `ModelFiltering.NON_TEXT_KEYWORDS` blocklist and per-provider `ModelFiltering.PROVIDER_EXCLUSIONS` using **whole-word** matching (ID split on `- _ . : /`; keywords of 5+ chars also match a word prefix). Add a test for every new keyword. `deduplicate_models()` drops dated snapshot IDs — trailing (`gpt-4o-2024-11-20`) or inline (`grok-4.20-0309-reasoning`) — when a base ID exists. `clean_display_name()` strips dates from the UI display name only; `model_name` keeps the real API ID. Always call providers with `model_name`, never by parsing the key. Two IDs that clean to the same display name would collide in `ApplicationManager._models`; `deduplicate_models()` prevents this for discovered models, so keep fallback lists free of such pairs.
 
 **Circuit breaker** (`utils/error_handler.py`): Each model key gets its own `CircuitBreaker` instance in `TaskProcessor`, built with `is_failure=is_transient_error`, so permanent errors (4xx except 408/409/429, or gRPC invalid-argument/auth codes) and out-of-credit errors (`is_billing_error()`: 402, or "no credits"/"credits are depleted"/`insufficient_quota`, even when sent as a 429) never count; billing errors also get their own user message instead of "rate limit, wait and try again". After 3 counted failures it opens for 60 seconds, raising `APIError` instead of calling the model, then allows exactly one half-open probe.
 
 **Model tuning params**: OpenAI non-reasoning models get `temperature`; reasoning families (`is_reasoning_model()`: `o\d*`, `gpt-5`+) get `reasoning_effort="low"` instead. Gemini 3+ gets `thinking_level="LOW"`. Anthropic gets `output_config={"effort": "low"}` and never `temperature` (removed in anthropic SDK 2.x and rejected by the API). If the API returns a 400 naming one of these params, the callable drops it and retries. `tests/test_provider_callables.py` binds the sent kwargs to the real SDK signatures, so a removed SDK parameter fails the tests. Every provider SDK client gets `REQUEST_TIMEOUT_SECONDS` from `config/constants.py`.
 
+**Auto-translate routing** (`utils/translation_handler.py`): the CJK ratio (CJK characters vs. non-CJK words) is checked first against `LanguageSupport.CJK_RATIO_THRESHOLD`; a standalone run of 1–3 ideographs (a name, as in `Call 张伟 tomorrow`) counts as one word, and text with Kana/Hangul is never treated as Chinese. Only when that check is inconclusive is `langdetect` consulted, seeded (`DetectorFactory.seed = 0`) so results are deterministic.
+
+**Web UI visibility** (`web/static/app.js`): banners, spinners, the Cancel button and output sections are shown/hidden only with the native `hidden` attribute plus the shared `[hidden]` CSS rule. Never mix in inline `style.display` — it can leave successful output hidden after an earlier error. Model output is rendered with `textContent` only, never as HTML.
+
 ## Configuration
 
 API keys are loaded from `.env` via `python-dotenv`. Supported variables: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `XAI_API_KEY`. At least one must be set.
 
-`config/config_manager.py` holds the `TASKS` dict (maps menu numbers `"1"–"3"` to task dicts). This must stay in sync with `TaskConfiguration` constants in `config/constants.py`.
+`config/config_manager.py` holds the `TASKS` dict (maps menu numbers `"1"–"3"` to task dicts). This must stay in sync with `TaskConfiguration` constants in `config/constants.py` (a test enforces it); a new task also needs a `TASK_META` entry in `web/static/app.js`.
+
+`LOG_LEVEL` (e.g. `DEBUG`) must be set in the shell, not `.env`: the logger is configured on import, before `.env` is loaded.
 
 ## Test Mocking Notes
 
-Tests in `tests/test_app_manager.py` patch `prompts.refine_prompts` at its source module path (not at `core.app_manager.*`). This works because `execute_task()` uses a deferred import. Do not move that import to module level — it breaks the patches.
+Tests in `tests/test_app_manager.py` patch `prompts.refine_prompts` at its source module path (not at `core.app_manager.*`). This works because `execute_task()` uses a deferred import. Do not move those deferred imports to module level — it breaks the patches.
 
 Model objects in `_models` are `Callable[[str], str]`. In tests, use `Mock(return_value="some text")` as the model — the mock is called with the fully-formatted prompt string.
+
+The suite is fully offline; never add tests that call live providers. `tests/test_google_provider.py` patches the guarded `google.genai` import with a fake client.
+
+## Conventions
+
+- Respect layer boundaries: no business logic in `ui/` or `web/`; provider-specific behavior belongs in `models/*_provider.py`.
+- Source task IDs and provider names from constants, never hard-coded strings.
+- Ruff (`E`, `F`, `W`, `I`, line length 120) runs in CI with pytest and `node --check`; keep all three green.
+- Commits: concise, imperative, prefix-based subjects (`fix: …`, `refactor: …`, `docs: …`, `test: …`), narrowly scoped.
+- Don't hard-code test counts or per-file numbers in docs — they go stale.

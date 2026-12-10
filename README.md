@@ -1,221 +1,110 @@
 # AIRefiner
 
-A console and web AI-powered text processing tool for **refining, translating, and improving business communications**. Features a clean layered architecture, dynamic model fetching from 4 AI providers (native SDKs), intelligent model filtering, and automatic English ↔ Chinese language detection with task continuity.
+A console and web tool for **refining, restructuring, and translating business writing** with models from OpenAI, Anthropic, Google Gemini, and xAI Grok, called through each provider's official SDK.
 
-## Program Objective
+## Features
 
-AIRefiner serves three main purposes:
+- **Three tasks**
+  1. **Refine Text**: turns informal emails, messages, and articles into clear, professional writing without changing the facts.
+  2. **Refine Presentation**: converts prose into short talking points for live delivery.
+  3. **Auto-Translate**: detects the language and translates English → Simplified Chinese or Chinese → English. Any other language falls back to Refine Text.
+- **Live model discovery**: lists text models from every provider you have a key for, in parallel. Image, audio, embedding, code, and similar models are filtered out, and dated snapshots are collapsed into one entry. If a provider's model list fails, a built-in fallback list is used.
+- **Iterate in the CLI**: after a result you can improve it further (the output is fed back into the same task), enter new text with the same model and task, or go back to the menu. Improve is hidden after Auto-Translate, since re-running would translate the text back.
+- **Web UI**: models grouped by provider, `Ctrl/Cmd+Enter` to submit, a timer and Cancel button while a request runs, formatted or raw output, and one-click copy of the raw text. Your last model, task, and view are remembered.
+- **Resilience**: each model has a circuit breaker. After 3 transient failures (rate limits, 5xx, timeouts) it pauses that model for 60 seconds. Bad requests and out-of-credit errors don't count toward it and get their own clear messages.
 
-1. **Text Refinement**: Transform informal text into professional, polished communications
-2. **Presentation Enhancement**: Convert basic content into presentation-ready talking points
-3. **Intelligent Translation**: Automatic language detection with bidirectional English ↔ Chinese translation
+## Quick start
 
-The program offers previous-result improvement only when continuing with the same task type.
-
-## Core Features
-
-### AI Provider Integration
-- **Dynamic Model Fetching**: Real-time model discovery from OpenAI, Google, Anthropic, and xAI
-- **Native SDKs**: Official provider packages (`openai`, `google-genai`, `anthropic`, `xai-sdk`) — no LangChain
-- **Intelligent Filtering**: Excludes non-text model types (image, audio, video, embedding, code, moderation, safety models)
-- **Fallback System**: Predefined models when dynamic fetching fails
-
-### Architecture
-- **Clean Separation**: UI layer → business logic → configuration → provider integration
-- **State Management**: Tracks selected models, tasks, and last results
-- **Circuit Breaker**: Prevents repeated calls to failing models
-- **Error Recovery**: Context-aware user-facing error messages
-
-### Smart Translation System
-- **Automatic Detection**: Uses `langdetect` for language identification
-- **Fallback Logic**: Defaults to text refinement for unsupported languages
-- **Bidirectional Support**: Chinese (Simplified/Traditional) ↔ English
-
-## Project Structure
-
-```
-airefiner/
-├── main.py                    # CLI entry point
-├── web_main.py                # Flask web server entry point
-├── requirements.txt           # Runtime dependencies
-├── requirements-dev.txt       # Development dependencies (pytest, ruff)
-├── pyproject.toml             # Ruff and pytest configuration
-├── .env                       # API keys (user-created, not in repo)
-│
-├── config/                    # Configuration management
-│   ├── constants.py           # Application constants, enums, filtering rules
-│   └── config_manager.py      # API keys, tasks, validation
-│
-├── core/                      # Business logic layer
-│   └── app_manager.py         # ApplicationManager + TaskProcessor
-│
-├── ui/                        # Console user interface layer
-│   └── console_interface.py   # Console UI with grouped model display
-│
-├── web/                       # Flask web interface
-│   ├── app.py                 # Flask app factory and REST API
-│   ├── templates/index.html   # Web UI markup
-│   └── static/                # Vanilla JS, CSS, and assets
-│
-├── models/                    # AI model management
-│   ├── model_loader.py        # Orchestrator: parallel fetch and initialization
-│   ├── base_model_provider.py # Abstract base class with shared client caching
-│   ├── openai_provider.py     # OpenAI (GPT)
-│   ├── google_provider.py     # Google (Gemini)
-│   ├── anthropic_provider.py  # Anthropic (Claude)
-│   ├── xai_provider.py        # xAI (Grok via xai-sdk)
-│   └── model_filter.py        # Text-model filtering and deduplication
-│
-├── prompts/                   # Prompt templates
-│   ├── refine_prompts.py      # Text refinement and presentation prompts
-│   └── translate_prompts.py   # Translation prompts (EN ↔ ZH)
-│
-├── utils/                     # Shared helpers
-│   ├── input_helpers.py       # Multi-line input handling
-│   ├── translation_handler.py # Language detection and auto-translation
-│   ├── logger.py              # Structured console logging
-│   └── error_handler.py       # Exceptions, thread-safe circuit breaker
-│
-├── tests/                     # Offline unit tests (pytest)
-│   ├── conftest.py
-│   ├── test_app_manager.py
-│   ├── test_base_model_provider.py
-│   ├── test_config_manager.py
-│   ├── test_console_flow.py
-│   ├── test_error_handler.py
-│   ├── test_google_provider.py
-│   ├── test_model_filter.py
-│   ├── test_model_loader.py
-│   ├── test_prompts.py
-│   ├── test_provider_callables.py
-│   ├── test_translation_handler.py
-│   └── test_web_app.py
-```
-
-## Installation
-
-### 1. Create a virtual environment and install dependencies
+Requires Python 3.11+ and an API key for at least one provider.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt  # runtime deps + pytest & ruff (use requirements.txt for runtime only)
+pip install -r requirements-dev.txt   # or requirements.txt for runtime only
+cp .env.example .env                  # then fill in the keys you have
+python3 -m pytest tests/              # offline; no API keys needed
+python3 main.py
 ```
 
-### 2. Create a `.env` file with your API keys
-
-```env
-# Add keys ONLY for the services you have access to (at least one required)
-OPENAI_API_KEY=your_openai_key_here
-GOOGLE_API_KEY=your_google_key_here
-ANTHROPIC_API_KEY=your_anthropic_key_here
-XAI_API_KEY=your_xai_key_here
-```
-
-### 3. Verify with unit tests
-
-```bash
-python3 -m pytest tests/
-```
+`.env` accepts `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, and `XAI_API_KEY`. Set only the ones you have; at least one is required.
 
 ## Usage
 
-### Run the application
-
 ```bash
-# Console (CLI) mode
+# Console (CLI) mode — Flask is not needed
 python3 main.py
 
-# Web UI mode (http://localhost:5000)
+# Web UI at http://127.0.0.1:5000 (this machine only)
 python3 web_main.py
 python3 web_main.py --port 8080 --debug
+
+# Expose on the network — prints a warning: the API has no authentication
+python3 web_main.py --host 0.0.0.0
 ```
 
-### Run tests
+In the CLI, type your text line by line and finish with `done!!!` on its own line.
+
+Logging goes to the console. Set `LOG_LEVEL` in the shell, not in `.env` (for example `LOG_LEVEL=DEBUG python3 main.py` shows the model-filter decisions).
+
+### Web API
+
+| Endpoint | Method | Body | Response |
+| --- | --- | --- | --- |
+| `/api/status` | `GET` | — | `{ok, models, tasks, providers}`, or `503` with a hint if startup failed |
+| `/api/refresh` | `POST` | — | Re-fetches models and resets circuit breakers: `{ok, models, count}`. If startup had failed, retries it (reloading `.env`). |
+| `/api/refine` | `POST` | `{"model": str, "task_key": "1"\|"2"\|"3", "text": str}` | `{ok, result, model, task}`; `400` for invalid input, `500` for processing errors |
+
+All `/api/*` errors are JSON `{ok: false, error}`. Request bodies over 1 MiB get `413`.
+
+## Project structure
+
+```text
+airefiner/
+├── main.py              # CLI entry point
+├── web_main.py          # Web server entry point (--host, --port, --debug)
+├── config/              # Constants, filtering rules, task list, API-key loading
+├── core/app_manager.py  # ApplicationManager + TaskProcessor (business logic, no I/O)
+├── models/              # One provider adapter per SDK, model loader, model filter
+├── prompts/             # Prompt templates
+├── ui/                  # Console interface
+├── utils/               # Errors + circuit breaker, logging, input, language detection
+├── web/                 # Flask app, HTML template, vanilla JS and CSS
+└── tests/               # Offline pytest suite
+```
+
+```text
+main.py ── ui/console_interface.py        web_main.py ── web/app.py (Flask)
+        └──────────────┬──────────────────────────────┘
+             core/app_manager.py
+             └── models/model_loader.py → models/*_provider.py
+```
+
+## Development
 
 ```bash
-# Full unit suite
-python3 -m pytest tests/
-
-# Single file
-python3 -m pytest tests/test_app_manager.py
-
-# Single test
+ruff check .                    # lint (config in pyproject.toml)
+python3 -m pytest tests/        # full offline suite
 python3 -m pytest tests/test_app_manager.py::TestTaskProcessor::test_execute_task_success
+node --check web/static/app.js  # frontend syntax
 ```
 
-Live provider calls require real API keys in `.env` and are not part of the default unit suite.
+CI (`.github/workflows/tests.yml`) runs these three checks on every push and pull request.
 
-## Available Tasks
+### Adding a provider
 
-### 1. Text Refinement
-Transform informal text into professional, polished communications (emails, messages, documents, articles).
+1. In `config/constants.py`, add the `ModelProvider` value, its `PROVIDER_LABELS` entry, and any `ModelFiltering.PROVIDER_EXCLUSIONS`.
+2. Add the API key to `APIConfiguration` in `config/config_manager.py`.
+3. Create `models/<provider>_provider.py`: subclass `BaseModelProvider`, set `provider_name`, and implement `_do_fetch_models()`, `get_fallback_models()`, and `build_callable(model_id) -> Callable[[str], str]`.
+4. Register it in `_PROVIDER_REGISTRY` in `models/model_loader.py`, and add offline tests.
 
-### 2. Presentation Enhancement
-Convert basic content into presentation-ready talking points with professional structure.
+### Adding a task
 
-### 3. Intelligent Auto-Translation
-Automatic language detection with intelligent translation direction:
-- English detected → Translate to Simplified Chinese
-- Chinese detected → Translate to English
-- Other / unknown → Fallback to Text Refinement
-
-## Configuration
-
-### API Keys
-
-Set API keys via environment variables or a `.env` file in the project root. Only keys for services you use are required. At least one must be set.
-
-### Model Filtering
-
-The system automatically filters out non-text models (image, audio, video, embedding, code, moderation, etc.). Filtering rules are defined in `config/constants.py` under `ModelFiltering`.
-
-### Logging
-
-- Console-only logging (no log files by default)
-- Color-coded output with Windows Unicode safety for emoji
-
-## Architecture Overview
-
-```
-main.py (AIRefinerApp)
-  └── ui/console_interface.py      # All user I/O — no business logic
-  └── core/app_manager.py          # ApplicationManager + TaskProcessor — no I/O
-        └── models/model_loader.py # Parallel provider loading and initialization
-              └── models/*_provider.py
-```
-
-**Startup:** `load_config()` → `app_manager.initialize()` → `model_loader.initialize_models()` → `get_model_definitions()` (fetches from all 4 providers in parallel) → main loop.
-
-**Request:** UI collects text → `ApplicationManager.process_text()` → `TaskProcessor.execute_task()` → formats prompt with `{user_text}` → invokes model `Callable[[str], str]` through a per-model `CircuitBreaker`.
-
-Each provider implements `fetch_models()`, `get_fallback_models()`, and `build_callable(model_id) -> Callable[[str], str]`. Model keys use the format `"{provider}/{display_name}"` (e.g. `"anthropic/Claude Sonnet 4"`).
+1. Add a constant to `TaskConfiguration` in `config/constants.py` and an entry to `TASKS` in `config/config_manager.py`.
+2. Add a prompt template with a `{user_text}` placeholder in `prompts/`, and wire it in `TaskProcessor.execute_task()`.
+3. Add an icon and description to `TASK_META` in `web/static/app.js`.
 
 ## Troubleshooting
 
-### Configuration / missing API keys
-
-```bash
-python3 -m pytest tests/test_config_manager.py
-```
-
-Ensure at least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, or `XAI_API_KEY` is set in `.env`.
-
-### Dependencies
-
-```bash
-pip install -r requirements-dev.txt
-python3 -m pytest tests/
-```
-
-### Language detection
-
-Auto-translation uses `langdetect`. If detection is wrong for short or mixed-language text, try longer samples or use the refine task instead.
-
-## Quick Start
-
-1. `python3 -m venv .venv && source .venv/bin/activate`
-2. `pip install -r requirements-dev.txt` (or `requirements.txt` for runtime only)
-3. Add at least one API key to `.env`
-4. `python3 -m pytest tests/` to verify
-5. `python3 main.py` to run
+- **"Configuration validation failed"**: no API key is set, or a key is empty or shorter than 10 characters. Check `.env`.
+- **A provider shows only a few models**: its model list failed and the fallback list is in use. The log line `Failed to fetch <provider> models` gives the reason.
+- **Wrong translation direction**: detection is unreliable for very short text. Use a longer sample or the Refine task.
